@@ -17,3 +17,20 @@ pluginManagement {
 }
 
 rootProject.name = 'pvpai'
+
+// Dependency resolution for the project itself (not just plugins) must also avoid Maven Central's
+// rate limiting: it answered HTTP 429 to the org.jetbrains:annotations POM and failed the build
+// during configuration, before anything compiled. The mirror serves the same artefacts.
+dependencyResolutionManagement {
+	repositories {
+		maven {
+			name = 'Fabric'
+			url = 'https://maven.fabricmc.net/'
+		}
+		maven {
+			name = 'MavenCentralMirror'
+			url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+		}
+		mavenCentral()
+	}
+}
