@@ -83,23 +83,6 @@ jobs:
         run: bash tools/typecheck/scripts/selftest.sh
       - name: Duel benchmark (information only)
         run: bash tools/typecheck/scripts/duel.sh 30 600
-      # TEMPORARY: posts the API dump on success too, so the UI signatures can be read back while
-      # the panel is being rewritten. Remove once the UI layer is settled.
-      - name: Post the API dump to the pull request
-        if: always() && hashFiles('src/client/java/dev/arena/pvpai/client/Compat.java') != ''
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set +e
-          {
-            echo '### 26.3 API dump for the UI layer'
-            echo '```java'
-            head -c 55000 "$RUNNER_TEMP/api.log"
-            echo '```'
-          } > api-report.md
-          bash .github/scripts/report.sh api-report.md
-
       - name: Report the failure back to the pull request
         if: failure()
         run: |
@@ -237,6 +220,23 @@ jobs:
           set +e
           bash tools/ci/dump-api.sh > "$RUNNER_TEMP/api.log" 2>&1
           echo "API dump written to $RUNNER_TEMP/api.log ($(wc -l < "$RUNNER_TEMP/api.log") lines)"
+
+      # TEMPORARY: posts the API dump on success too, so the UI signatures can be read back while
+      # the panel is being rewritten. Remove once the UI layer is settled.
+      - name: Post the API dump to the pull request
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          {
+            echo '### 26.3 API dump for the UI layer'
+            echo '```java'
+            head -c 55000 "$RUNNER_TEMP/api.log"
+            echo '```'
+          } > api-report.md
+          bash .github/scripts/report.sh api-report.md
 
       - name: Report the failure back to the pull request
         if: failure()
