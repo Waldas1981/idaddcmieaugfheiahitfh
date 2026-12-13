@@ -321,8 +321,29 @@ from a host the authoring sandbox cannot reach. As shipped:
 * 105 classes, 129 entries, 226,970 bytes
 * `fabric.mod.json` with `"version": "0.1.0"` (the `${version}` placeholder resolved)
 * `assets/pvpai/icon.png` (128x128 PNG) and `assets/pvpai/lang/en_us.json` present
-* the `dev.arena.pvpai.dev` harness **absent** — it is excluded from the jar but kept in the source
+* the `dev.arena.pvpai.dev` harness **absent** (including the UI tests) — it is excluded from the jar but kept in the source
   set, which is what the offline tests and `runSelfTest` need
+
+### The UI had to be rebuilt, twice over
+
+Two separate faults made the panel unusable, and neither was a compile error:
+
+1. **It could never open.** `Compat.currentScreen()` read `Minecraft.screen`, a field that does not
+   exist in 26.3 in any visibility - `javap -p` shows no `screen` field and no accessor for one. So
+   the lookup always returned null, `showScreen` got a null host, and the "attach widgets to a
+   vanilla screen" design attached them to nothing. Every button in the panel was unreachable
+   because the panel was never shown. The fix was to stop looking for a screen and own one: a real
+   `Screen` subclass whose `extractRenderState`, `mouseClicked`, `keyPressed` and `tick` are the
+   game's own paths, so input, Escape, focus and resize are vanilla's job rather than re-invented.
+2. **Its buttons looked dead even when they worked.** The panel was built once at open time, so
+   pressing Start left Start looking available and Stop looking unavailable. The click landed and
+   the AI started; the UI said otherwise. It now re-lays-out on `tick`, re-reading live state.
+
+The input logic was moved out of the Minecraft-dependent class into `dev.arena.pvpai.ui.PanelInput`
+precisely so it could be tested. `UiTest` covers the 25 things that decide whether a button works:
+hit rectangles including their edge pixels, one pixel outside, disabled buttons, tap versus drag on
+sliders, wheel nudging, overlapping header buttons each hitting themselves, and that events are in
+absolute GUI pixels rather than panel-relative ones.
 
 ### What is still untested
 

@@ -214,7 +214,10 @@ public final class PvpAiClient implements ClientModInitializer {
      */
     private void handleKeybinds(Minecraft mc) {
         if (KeyBinds.openMenu != null && KeyBinds.openMenu.consumeClick()) {
-            ScreenRegistry.openDashboard();
+            // The same key closes the panel: pressing the menu key twice used to leave the second
+            // press with nothing to do, which feels like the key is broken.
+            if (ScreenRegistry.isOpen()) ScreenRegistry.close();
+            else ScreenRegistry.openDashboard();
         }
         if (KeyBinds.emergencyStop != null && KeyBinds.emergencyStop.consumeClick()) {
             emergencyStop("Emergency stop key pressed");
