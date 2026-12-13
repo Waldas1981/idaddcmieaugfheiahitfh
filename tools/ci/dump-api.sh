@@ -27,24 +27,46 @@ fi
 echo "jar: $jar"
 echo
 
+# The UI-facing classes. These are the ones the panel has to drive, and guessing any of their
+# signatures is what produced a dashboard that could never open.
 classes=(
   net.minecraft.client.Minecraft
   net.minecraft.client.gui.screens.Screen
-  net.minecraft.client.Options
   net.minecraft.client.gui.screens.ChatScreen
-  net.minecraft.world.entity.LivingEntity
-  net.minecraft.resources.ResourceKey
-  net.minecraft.resources.Identifier
+  net.minecraft.client.gui.GuiGraphicsExtractor
+  net.minecraft.client.gui.Font
+  net.minecraft.client.gui.components.Renderable
+  net.minecraft.client.gui.components.events.GuiEventListener
+  net.minecraft.client.gui.components.AbstractWidget
+  net.minecraft.client.gui.components.AbstractButton
+  net.minecraft.client.gui.components.Button
+  net.minecraft.client.gui.components.EditBox
+  net.minecraft.client.gui.components.Tooltip
+  net.minecraft.client.input.KeyEvent
+  net.minecraft.client.input.MouseButtonEvent
+  net.minecraft.client.MouseHandler
   net.minecraft.client.KeyMapping
-  net.minecraft.client.gui.screens.Screen\$NarratableSearchResult
+  net.minecraft.network.chat.Component
+  com.mojang.blaze3d.platform.Window
 )
 
+# Minecraft and Screen are printed in full, private members included: whether a private `screen`
+# field still exists decides how the mod tracks an open menu, and filtering it out is what hid that
+# question the first time.
 for c in "${classes[@]}"; do
   echo "### $c"
-  # -p so protected members are visible too: the mod has to call into Screen from outside.
-  javap -classpath "$jar" -p "$c" 2>/dev/null \
-    | grep -vE "^(Compiled from|\})" \
-    | grep -vE "^ +(private|static \{)" \
-    || echo "(class not found)"
+  case "$c" in
+    net.minecraft.client.Minecraft|net.minecraft.client.gui.screens.Screen)
+      javap -classpath "$jar" -p "$c" 2>/dev/null \
+        | grep -vE "^(Compiled from|\}|  static \{)" \
+        || echo "(class not found)"
+      ;;
+    *)
+      javap -classpath "$jar" -p "$c" 2>/dev/null \
+        | grep -vE "^(Compiled from|\})" \
+        | grep -vE "^ +(private|static \{)" \
+        || echo "(class not found)"
+      ;;
+  esac
   echo
 done
