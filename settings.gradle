@@ -27,12 +27,14 @@ dependencyResolutionManagement {
 			name = 'Fabric'
 			url = 'https://maven.fabricmc.net/'
 		}
-		// Only the mirror. Listing mavenCentral() as well means Gradle falls through to it
-		// whenever the mirror is slow, and Maven Central answers shared runner egress with
-		// HTTP 429, which failed the build during configuration three separate times.
+		// The mirror first, because Maven Central rate-limits shared runner egress with HTTP 429.
 		maven {
 			name = 'MavenCentralMirror'
 			url = 'https://maven-central.storage-download.googleapis.com/maven2/'
 		}
+		// Then Central itself. Required, not optional: the mirror does not carry every artefact
+		// (org.jetbrains:annotations is missing from it), so removing this made the build fail with
+		// "could not find" instead of "rate limited". Being second keeps the 429 path rare.
+		mavenCentral()
 	}
 }
