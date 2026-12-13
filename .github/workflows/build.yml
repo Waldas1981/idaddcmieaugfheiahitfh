@@ -299,7 +299,10 @@ jobs:
           {
             echo '### Does the panel need to call super?'
             echo '```'
-            sed -n '/^jar=/,$p' "$RUNNER_TEMP/api.log" | tail -c 40000
+            grep -E '^(VERDICT|### Screen\.|### does Screen)' -A2 "$RUNNER_TEMP/api.log" | head -c 20000
+            echo
+            echo '--- full section ---'
+            sed -n '/### Screen.init(int,int)/,$p' "$RUNNER_TEMP/api.log" | head -c 24000
             echo '```'
           } > screen-report.md
           bash .github/scripts/report.sh screen-report.md
