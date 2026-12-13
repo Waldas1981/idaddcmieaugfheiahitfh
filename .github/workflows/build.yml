@@ -271,6 +271,20 @@ jobs:
             echo '```'
             unzip -l "$jar" | grep 'pvpai/dev/' || echo '(none - harness correctly excluded)'
             echo '```'
+            echo
+            # Source having the fix is not the question. The question is whether the artefact a user
+            # downloads contains it, so the shipped class is disassembled and checked directly.
+            echo '**the shipped panel calls super.extractRenderState (the 0.3.0 bug):**'
+            echo '```'
+            if javap -p -c -cp "$jar" dev.arena.pvpai.client.ui.PvpAiScreen 2>/dev/null \
+                 | grep -q 'Method net/minecraft/client/gui/screens/Screen.extractRenderState'; then
+              echo 'CONFIRMED  PvpAiScreen.extractRenderState invokes Screen.extractRenderState'
+              javap -p -c -cp "$jar" dev.arena.pvpai.client.ui.PvpAiScreen 2>/dev/null \
+                | grep 'invokespecial.*Screen.extractRenderState' | head -3
+            else
+              echo 'MISSING CALL  the shipped panel does not call super - buttons will not draw'
+            fi
+            echo '```'
           } > jar-report.md
           cat jar-report.md
           bash .github/scripts/report.sh jar-report.md
