@@ -19,7 +19,7 @@ public abstract class Screen {
     protected void init() {}
     protected void clearWidgets() {}
     protected <T> T addRenderableWidget(T widget) { return widget; }
-    public void render(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {}
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {}
     public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {}
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) { return false; }
     public boolean mouseReleased(MouseButtonEvent event) { return false; }

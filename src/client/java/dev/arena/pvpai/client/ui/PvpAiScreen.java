@@ -70,7 +70,8 @@ public final class PvpAiScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        // 26.3 draws screens through extractRenderState; there is no render() to override any more.
         // The panel paints its own scrim, so the world behind it is dimmed but still visible.
         kit.render(g, mouseX, mouseY);
     }
