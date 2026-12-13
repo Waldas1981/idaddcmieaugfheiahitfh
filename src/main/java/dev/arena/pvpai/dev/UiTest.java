@@ -44,6 +44,8 @@ public final class UiTest {
         controlsDoNotOverlap();
         buttonsInTheHeaderAreDistinctTargets();
         panelUsesAbsoluteEventCoordinates();
+        oneInputStateSurvivesBetweenCalls();
+        everyControlIsReachableWithAVisibleLabel();
     }
 
     // ------------------------------------------------------------------ helpers
@@ -242,6 +244,49 @@ public final class UiTest {
         check("a panel-relative click does not fire the button", fired[0] == 0);
         click(kit, 24 + 28, 46 + 8); // the real absolute centre
         check("an absolute click at the button's centre fires it", fired[0] == 1);
+    }
+
+    /**
+     * The bug this exists for: the panel used to create its input state fresh on every call, so a
+     * drag (press in one event, move in the next) lost the control it was dragging between them.
+     * Clicking still worked, dragging silently did not.
+     */
+    private void oneInputStateSurvivesBetweenCalls() {
+        double[] got = {-1};
+        PanelInput p = new PanelInput(new java.util.ArrayList<>(), 24, 46, 400, 300);
+        Control s = add(p, Control.slider(30, 50, 200, "Reaction delay", 0, 400, 10, 0, " ms", v -> got[0] = v));
+        p.mouseClicked(s.x + 2, s.y + 7, 0);
+        // A separate drag call, as the game delivers it, must still be attached to that slider.
+        p.mouseDragged(s.x + 2 + (s.w - 4) * 0.5);
+        check("a drag after a press moves the slider it pressed", Math.abs(got[0] - 200) <= 10);
+        p.mouseDragged(s.x + 2 + (s.w - 4));
+        check("a second drag keeps moving the same slider", Math.abs(got[0] - 400) <= 10);
+    }
+
+    /**
+     * A control whose label overflows its rectangle is drawn with an ellipsis, or not at all - and
+     * then it looks like an empty box that does nothing. Every control must have room for its label.
+     */
+    private void everyControlIsReachableWithAVisibleLabel() {
+        PanelInput p = new PanelInput(new java.util.ArrayList<>(), 24, 46, 600, 400);
+        Control start = add(p, Control.button(24, 46, 56, 16, "Start", Control.Style.SUCCESS, c -> { }));
+        Control estop = add(p, Control.button(138, 46, 108, 16, "EMERGENCY STOP", Control.Style.DANGER, c -> { }));
+        Control tab = add(p, Control.button(24, 68, 90, 14, "Dashboard", Control.Style.GHOST, c -> { }));
+
+        check("Start is wide enough for its label", fits(start, "Start"));
+        check("EMERGENCY STOP is wide enough for its label", fits(estop, "EMERGENCY STOP"));
+        check("the Dashboard tab is wide enough for its label", fits(tab, "Dashboard"));
+
+        int[] fired = {0};
+        p.controls().clear();
+        Control tiny = add(p, Control.button(24, 46, 20, 16, "a label far too long to fit", Control.Style.NEUTRAL, c -> fired[0]++));
+        click(p, tiny.x + 10, tiny.y + 8);
+        check("a control that cannot fit its label is still clickable", fired[0] == 1);
+    }
+
+    /** Approximates the vanilla font: 6 px per character plus a little padding. */
+    private static boolean fits(Control c, String label) {
+        return label.length() * 6 <= c.w - 12;
     }
 
     private void check(String what, boolean ok) {

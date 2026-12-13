@@ -164,8 +164,23 @@ public final class WidgetKit {
     // UiTest. This class only adapts the game's event objects to it, so the part that can be wrong
     // about "what does a click do" is testable without a client.
 
+    /**
+     * The input state must persist between calls: a slider drag is a press on one event and a move
+     * on the next, and creating this per call threw the drag away every time. That made dragging a
+     * slider impossible while clicking it still worked, which is exactly the "half the controls do
+     * nothing" behaviour this class used to have.
+     */
+    private PanelInput input;
+
     private PanelInput input() {
-        return new PanelInput(controls, x, y, w, h);
+        if (input == null) input = new PanelInput(controls, x, y, w, h);
+        return input;
+    }
+
+    /** Called when the panel is rebuilt, so hit rectangles follow the new layout. */
+    public void relayout(int x, int y, int w, int h) {
+        this.x = x; this.y = y; this.w = w; this.h = h;
+        this.input = null;
     }
 
     public boolean contains(double mx, double my) { return input().contains(mx, my); }

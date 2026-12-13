@@ -298,11 +298,38 @@ public final class PvpAiClient implements ClientModInitializer {
 
     // ------------------------------------------------------------------ accessors for the UI
 
+    /** Logs a warning through the mod's logger; used by the UI when a platform call fails. */
+    public static void loggerWarn(String message) {
+        LOGGER.warn(message);
+    }
+
+    /** Logs UI lifecycle events, so a panel that never appears leaves a trace to read. */
+    public static void loggerInfo(String message) {
+        LOGGER.info(message);
+    }
+
     /**
      * True when the AI is armed. Distinct from {@link #isRunning()}, which also requires the
      * config's master switch - the dashboard uses this to decide what Start and Stop should do.
      */
     public boolean isArmed() { return safety.isRunning(); }
+
+    /**
+     * Why Start would be refused right now, or empty if it would be accepted.
+     *
+     * <p>Distinct from {@link #lastStopMessage()}: that reports the last stop, which may have been
+     * a normal one, and showing it as if it were a blocker would be a lie. This asks the same
+     * predicate Start uses.
+     */
+    public String startBlockedReason() {
+        PvpConfig cfg = ConfigManager.get();
+        if (safety.canStart(cfg)) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc == null || mc.player == null) return "Not in a world";
+            return "";
+        }
+        return safety.lastStopMessage();
+    }
 
     /** The reason the AI last stopped, or empty when it has not. Never null. */
     public String lastStopMessage() { return safety.lastStopMessage(); }

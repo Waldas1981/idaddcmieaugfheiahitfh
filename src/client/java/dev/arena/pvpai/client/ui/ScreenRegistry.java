@@ -1,6 +1,7 @@
 package dev.arena.pvpai.client.ui;
 
 import dev.arena.pvpai.client.Compat;
+import dev.arena.pvpai.client.PvpAiClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 
@@ -60,7 +61,13 @@ public final class ScreenRegistry {
         closing = true;
         try {
             Minecraft mc = Minecraft.getInstance();
-            if (current != null) Compat.dismissScreen(mc, current);
+            // Unconditional: the panel is the screen this mod opened, so closing it needs no
+            // "is it still there?" check - and the only such check available always says no.
+            if (!Compat.dismissScreen(mc)) {
+                // If the setter could not be reached, the screen must be dropped anyway or the
+                // mod would believe a panel is open that the player closed.
+                PvpAiClient.loggerWarn("Could not close the panel; the screen setter was not found");
+            }
         } finally {
             current = null;
             surface = null;

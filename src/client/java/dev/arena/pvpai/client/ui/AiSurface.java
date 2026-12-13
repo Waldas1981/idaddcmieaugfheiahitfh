@@ -105,8 +105,24 @@ public final class AiSurface {
         int contentW = panelW;
         int contentH = panelH - 72;
 
+        // The single most confusing thing about this panel: with the rules acknowledgement unticked,
+        // Start is refused, and the reason used to appear as one faint line at the very bottom.
+        // A button that refuses to act and says nothing reads as a broken button, so the reason is
+        // now impossible to miss and carries the fix next to it.
+        String blocked = ai == null ? "" : ai.startBlockedReason();
+        if (!blocked.isEmpty() && !running) {
+            int bannerY = contentY - 2;
+            kit.add(Control.button(contentX, bannerY, Math.min(240, contentW - 120), 16,
+                    "Fix: " + blocked, Control.Style.DANGER,
+                    c -> ScreenRegistry.openSettings()).hint("Opens the tab that unblocks Start"));
+        }
+
         kit.background((g, mx, my) -> {
             drawHeaderStatus(g, ai, panelX, panelY + 40, panelW, running);
+            if (!blocked.isEmpty() && !running) {
+                Draw.panel(g, contentX, contentY - 4, Math.min(240, contentW - 120) + 8, 20, Theme.withAlpha(Theme.DANGER, 0x30));
+                Draw.text(g, Draw.ellipsis(blocked, contentW - 140), contentX + 6, contentY + 14, Theme.DANGER);
+            }
             drawContent(g, ai, contentX, contentY + 18, contentW, contentH - 18);
         });
 

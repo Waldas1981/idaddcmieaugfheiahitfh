@@ -1,5 +1,6 @@
 package dev.arena.pvpai.client.ui;
 
+import dev.arena.pvpai.client.PvpAiClient;
 import dev.arena.pvpai.client.widgets.WidgetKit;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -57,11 +58,17 @@ public final class PvpAiScreen extends Screen {
         kit.controls().clear();
         if (settings) SettingsSurface.build(kit, width, height);
         else AiSurface.build(kit, width, height);
+        syncInputBounds();
     }
 
     @Override
     protected void init() {
         layout();
+        // Diagnostics on purpose: the panel's lifecycle is the one thing no test here can observe,
+        // so it announces itself in the game log. "opened" with no "render" means the screen was
+        // set but is not being drawn; neither line means the key never opened it.
+        PvpAiClient.loggerInfo("panel opened (" + (settings ? "settings" : "dashboard") + "), "
+                + kit.controls().size() + " controls at " + width + "x" + height);
     }
 
     /** Rebuilds the panel in place, which is how a tab change re-lays-out without leaving the screen. */
@@ -69,8 +76,20 @@ public final class PvpAiScreen extends Screen {
         layout();
     }
 
+    /** Keeps the hit rectangles in step with a resize or a re-layout. */
+    private void syncInputBounds() {
+        kit.relayout(kit.x(), kit.y(), kit.w(), kit.h());
+    }
+
+    private static boolean renderLogged;
+    private static boolean clickLogged;
+
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        if (!renderLogged) {
+            renderLogged = true;
+            PvpAiClient.loggerInfo("panel rendering (first frame at " + g.guiWidth() + "x" + g.guiHeight() + ")");
+        }
         // 26.3 draws screens through extractRenderState; there is no render() to override any more.
         // The panel paints its own scrim, so the world behind it is dimmed but still visible.
         kit.render(g, mouseX, mouseY);
@@ -104,11 +123,19 @@ public final class PvpAiScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (!clickLogged) {
+            clickLogged = true;
+            PvpAiClient.loggerInfo("panel received a click at " + (int) event.x() + "," + (int) event.y()
+                    + " (button " + event.button() + ")");
+        }
         if (kit.mouseClicked(event)) return true;
         if (!kit.contains(event.x(), event.y())) {
+            PvpAiClient.loggerInfo("click outside the panel - closing");
             close();
             return true;
         }
+        PvpAiClient.loggerInfo("click at " + (int) event.x() + "," + (int) event.y()
+                + " hit no control (panel is at " + kit.x() + "," + kit.y() + " " + kit.w() + "x" + kit.h() + ")");
         return false;
     }
 

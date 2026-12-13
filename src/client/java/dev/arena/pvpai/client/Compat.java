@@ -43,24 +43,24 @@ public final class Compat {
     // nothing per tick.
 
     /**
-     * Shows a screen.
+     * Shows a screen, or returns to the world when given null.
      *
-     * <p>26.3 renamed the setter to {@code setScreenAndShow}; the classic name is tried second so
-     * this keeps working if either returns. {@code setScreenAndShow(null)} is how vanilla returns
-     * to the world, so the same method covers both directions.
+     * <p>This is a direct call, not reflection. Reflection here was the root of two separate
+     * "nothing happens" bugs: it returned quietly when the method was not found, so the panel never
+     * appeared and a broken build looked like a working one. A direct call either compiles or does
+     * not, which is the trade this project wants - a loud failure at build time over a silent one
+     * in game.
      */
     public static void showScreen(Minecraft mc, Screen screen) {
         if (mc == null) return;
-        for (String name : new String[]{"setScreenAndShow", "setScreen"}) {
-            if (invoke(mc, name, Screen.class, screen)) return;
-        }
+        mc.setScreenAndShow(screen);
     }
 
-    /** Returns to the world, but only if the screen being dismissed is still the mod's own. */
-    public static void dismissScreen(Minecraft mc, Screen expect) {
-        if (mc == null || expect == null) return;
-        if (currentScreen(mc) != expect) return;
-        showScreen(mc, null);
+    /** Returns to the world. The null argument is what vanilla uses for "no screen". */
+    public static boolean dismissScreen(Minecraft mc) {
+        if (mc == null) return false;
+        mc.setScreenAndShow(null);
+        return true;
     }
 
     /**
