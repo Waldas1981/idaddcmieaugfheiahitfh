@@ -1,16 +1,15 @@
-package dev.arena.pvpai.client.widgets;
+package dev.arena.pvpai.ui;
 
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 
 /**
- * A square taken by a clickable control in a {@link WidgetKit} panel.
+ * A rectangle taken by a clickable control, plus its handler.
  *
- * <p>This is a hit rectangle plus its handler, not a Minecraft widget: 26.3 exposes screen events
- * (extract and mouse/keyboard) rather than expecting mods to add widgets to vanilla screens, so the
- * panel owns its own input. Each control draws itself with the same {@link Draw} helpers the rest of
- * the UI uses, which keeps the whole surface visually identical.
+ * <p>This is deliberately plain Java with no Minecraft types: it is the part of the UI that decides
+ * what a click does, so it has to be testable without a game client. Drawing lives in the widgets
+ * package and reads these fields; {@link PanelInput} owns hit-testing them.
  */
 public final class Control {
 

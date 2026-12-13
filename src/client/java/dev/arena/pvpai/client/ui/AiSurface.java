@@ -6,7 +6,7 @@ import dev.arena.pvpai.client.Compat;
 import dev.arena.pvpai.client.ConfigManager;
 import dev.arena.pvpai.client.KeyBinds;
 import dev.arena.pvpai.client.PvpAiClient;
-import dev.arena.pvpai.client.widgets.Control;
+import dev.arena.pvpai.ui.Control;
 import dev.arena.pvpai.client.widgets.Draw;
 import dev.arena.pvpai.client.widgets.Theme;
 import dev.arena.pvpai.client.widgets.WidgetKit;

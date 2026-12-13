@@ -1,6 +1,7 @@
 package dev.arena.pvpai.client.widgets;
 
-import dev.arena.pvpai.client.Compat;
+import dev.arena.pvpai.ui.Control;
+import dev.arena.pvpai.ui.PanelInput;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -30,7 +31,6 @@ public final class WidgetKit {
     private String subtitle = "";
     private Painter background;
     private Painter foreground;
-    private Control dragging;
 
     /** The screen this panel is being shown on. Set by {@link PvpAiScreen#init()}. */
     public Screen screen;
@@ -57,7 +57,7 @@ public final class WidgetKit {
     public int right() { return x + w; }
     public int bottom() { return y + h; }
     public String title() { return title; }
-    public Font font() { return screen.getFont(); }
+    public Font font() { return screen == null ? null : screen.getFont(); }
 
     public <T extends Control> T add(T control) {
         controls.add(control);
@@ -65,11 +65,6 @@ public final class WidgetKit {
     }
 
     public List<Control> controls() { return controls; }
-
-    /** True when the point is inside the panel chrome, so outside clicks can be ignored. */
-    public boolean contains(double mx, double my) {
-        return mx >= x - 8 && mx <= right() + 8 && my >= y - 30 && my <= bottom() + 8;
-    }
 
     // ------------------------------------------------------------------ drawing
 
@@ -164,83 +159,34 @@ public final class WidgetKit {
     }
 
     // ------------------------------------------------------------------ input
+    //
+    // The decision logic lives in PanelInput, which has no Minecraft types and is covered by
+    // UiTest. This class only adapts the game's event objects to it, so the part that can be wrong
+    // about "what does a click do" is testable without a client.
 
-    /**
-     * @return true when a control consumed the click. False lets the caller close on outside clicks.
-     */
+    private PanelInput input() {
+        return new PanelInput(controls, x, y, w, h);
+    }
+
+    public boolean contains(double mx, double my) { return input().contains(mx, my); }
+
+    /** @return true when a control consumed the click. False lets the caller close on outside clicks. */
     public boolean mouseClicked(MouseButtonEvent event) {
-        if (event.button() != 0) return false;
-        double mx = event.x();
-        double my = event.y();
-        for (Control c : controls) {
-            if (c.hovered(mx, my)) {
-                press(c, mx);
-                return true;
-            }
-        }
-        return contains(mx, my);
+        return input().mouseClicked(event.x(), event.y(), event.button());
     }
 
-    public void mouseReleased() { dragging = null; }
+    public void mouseReleased() { input().mouseReleased(); }
 
-    public void mouseDragged(MouseButtonEvent event) {
-        if (dragging != null) setFromMouse(dragging, event.x());
-    }
+    public void mouseDragged(MouseButtonEvent event) { input().mouseDragged(event.x()); }
 
-    /** @return true when a slider consumed the scroll. */
+    /** @return true when the panel consumed the scroll. */
     public boolean mouseScrolled(double mx, double my, double vertical) {
-        if (!contains(mx, my) || vertical == 0) return false;
-        for (Control c : controls) {
-            if (c.kind == Control.Kind.SLIDER && c.hovered(mx, my)) {
-                adjust(c, vertical > 0 ? c.step : -c.step);
-                return true;
-            }
-        }
-        return true;
+        return input().mouseScrolled(mx, my, vertical);
     }
 
     /** @return true when the key was consumed (Escape is handled by the screen). */
     public boolean keyPressed(KeyEvent event) {
         return false;
-    }
-
-    private void press(Control c, double mouseX) {
-        switch (c.kind) {
-            case BUTTON -> {
-                if (c.onClick != null) c.onClick.accept(c);
-            }
-            case TOGGLE -> {
-                boolean next = !c.on();
-                if (c.onToggle != null) c.onToggle.accept(next);
-            }
-            case SLIDER -> {
-                dragging = c;
-                setFromMouse(c, mouseX);
-            }
-        }
-    }
-
-    private void setFromMouse(Control c, double mouseX) {
-        double start = c.x + 2;
-        double span = Math.max(1, c.w - 4);
-        double ratio = Math.max(0, Math.min(1, (mouseX - start) / span));
-        double raw = c.min + (c.max - c.min) * ratio;
-        c.value = c.step > 0 ? Math.round(raw / c.step) * c.step : raw;
-        c.value = Math.max(c.min, Math.min(c.max, c.value));
-        if (c.onSlide != null) c.onSlide.accept(c.value);
-    }
-
-    private void adjust(Control c, double delta) {
-        c.value = Math.max(c.min, Math.min(c.max, c.snapped() + delta));
-        if (c.onSlide != null) c.onSlide.accept(c.value);
-    }
-
-    /** The cursor the panel wants, so sliders and buttons feel like controls. */
-    public boolean hoveringSlider(double mx, double my) {
-        for (Control c : controls) {
-            if (c.kind == Control.Kind.SLIDER && c.hovered(mx, my)) return true;
-        }
-        return dragging != null;
     }
 
     public interface Painter {
