@@ -295,6 +295,15 @@ public final class PvpAiClient implements ClientModInitializer {
 
     // ------------------------------------------------------------------ accessors for the UI
 
+    /**
+     * True when the AI is armed. Distinct from {@link #isRunning()}, which also requires the
+     * config's master switch - the dashboard uses this to decide what Start and Stop should do.
+     */
+    public boolean isArmed() { return safety.isRunning(); }
+
+    /** The reason the AI last stopped, or empty when it has not. Never null. */
+    public String lastStopMessage() { return safety.lastStopMessage(); }
+
     public ActivityLog log() { return activity; }
     public SessionStats stats() { return stats; }
     public SafetyController safety() { return safety; }

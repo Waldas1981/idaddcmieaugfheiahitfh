@@ -58,7 +58,7 @@ public final class AiSurface {
         // ---------------------------------------------------------------- header
         int bx = panelX;
         int btnY = panelY;
-        boolean running = ai != null && ai.isRunning();
+        boolean running = ai != null && ai.isArmed();
 
         kit.add(Control.button(bx, btnY, 56, 16, "Start", Control.Style.SUCCESS,
                         c -> { if (ai != null) ai.start(); })
@@ -82,7 +82,7 @@ public final class AiSurface {
         bx += 54;
         if (ai != null && ai.safety().isPaused()) {
             kit.add(Control.button(bx, btnY, 56, 16, "Resume", Control.Style.PRIMARY,
-                    c -> ai.safety().resume()).hint("Resume after a stop"));
+                    c -> ai.safety().resume()).hint("Resume after a pause"));
         } else if (running) {
             kit.add(Control.button(bx, btnY, 56, 16, "Pause", Control.Style.GHOST,
                     c -> ai.safety().pause("Paused from the dashboard")).hint("Pause without stopping"));

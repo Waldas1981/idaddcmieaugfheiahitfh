@@ -77,6 +77,24 @@ public final class PvpAiScreen extends Screen {
     }
 
     /**
+     * Redraws the panel's state after every input, so a button's enabled/highlighted look always
+     * matches what the AI is actually doing.
+     *
+     * <p>Without this a panel built once at open time goes stale: press Start and "Start" still
+     * looks available while "Stop" still looks unavailable, which reads as buttons that do not work
+     * even though the click landed. Re-laying-out re-reads the live state; it is a few dozen
+     * rectangles, so it is cheaper than tracking which controls depend on what.
+     *
+     * <p>The hover state is handled by the render pass reading live mouse coordinates, so this does
+     * not fight it.
+     */
+    @Override
+    public void tick() {
+        super.tick();
+        layout();
+    }
+
+    /**
      * Deliberately does not call super: the vanilla implementation draws a menu background, which
      * would fight the panel's own scrim and hide the game.
      */
