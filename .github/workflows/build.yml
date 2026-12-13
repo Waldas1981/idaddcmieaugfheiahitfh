@@ -83,21 +83,6 @@ jobs:
         run: bash tools/typecheck/scripts/selftest.sh
       - name: Duel benchmark (information only)
         run: bash tools/typecheck/scripts/duel.sh 30 600
-      - name: Post the screen bytecode check to the pull request
-        if: always()
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set +e
-          {
-            echo '### Does the panel need to call super?'
-            echo '```'
-            sed -n '/^jar=/,$p' "$RUNNER_TEMP/api.log" | tail -c 40000
-            echo '```'
-          } > screen-report.md
-          bash .github/scripts/report.sh screen-report.md
-
       - name: Report the failure back to the pull request
         if: failure()
         run: |
@@ -303,6 +288,21 @@ jobs:
           bash tools/ci/find-screen.sh >> "$RUNNER_TEMP/api.log" 2>&1 || true
           bash tools/ci/verify-screen-init.sh >> "$RUNNER_TEMP/api.log" 2>&1 || true
           echo "API dump written to $RUNNER_TEMP/api.log ($(wc -l < "$RUNNER_TEMP/api.log") lines)"
+
+      - name: Post the screen bytecode check to the pull request
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          {
+            echo '### Does the panel need to call super?'
+            echo '```'
+            sed -n '/^jar=/,$p' "$RUNNER_TEMP/api.log" | tail -c 40000
+            echo '```'
+          } > screen-report.md
+          bash .github/scripts/report.sh screen-report.md
 
       - name: Report the failure back to the pull request
         if: failure()
