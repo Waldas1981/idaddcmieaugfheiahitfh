@@ -217,6 +217,19 @@ jobs:
             unzip -l "$jar" | grep -E 'assets/|\.json$' | head -20
             echo '```'
             echo
+            echo '**UI classes that must be present:**'
+            echo '```'
+            for c in dev/arena/pvpai/client/ui/PvpAiScreen.class \
+                     dev/arena/pvpai/client/ui/ScreenRegistry.class \
+                     dev/arena/pvpai/client/ui/AiSurface.class \
+                     dev/arena/pvpai/client/ui/SettingsSurface.class \
+                     dev/arena/pvpai/client/widgets/WidgetKit.class \
+                     dev/arena/pvpai/ui/Control.class \
+                     dev/arena/pvpai/ui/PanelInput.class; do
+              if unzip -l "$jar" | grep -q " $c$"; then echo "present  $c"; else echo "MISSING  $c"; fi
+            done
+            echo '```'
+            echo
             echo '**dev harness inside the jar (must be empty):**'
             echo '```'
             unzip -l "$jar" | grep 'pvpai/dev/' || echo '(none - harness correctly excluded)'
