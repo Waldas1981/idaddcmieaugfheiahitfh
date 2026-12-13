@@ -243,13 +243,22 @@ jobs:
             echo '**UI classes that must be present:**'
             echo '```'
             for c in dev/arena/pvpai/client/ui/PvpAiScreen.class \
+                     dev/arena/pvpai/client/ui/SurfaceBuilder.class \
                      dev/arena/pvpai/client/ui/ScreenRegistry.class \
-                     dev/arena/pvpai/client/ui/AiSurface.class \
+                     dev/arena/pvpai/client/widgets/Draw.class \
+                     dev/arena/pvpai/client/widgets/Theme.class; do
+              if unzip -l "$jar" | grep -q " $c$"; then echo "present  $c"; else echo "MISSING  $c"; fi
+            done
+            echo '```'
+            echo
+            echo '**UI classes that must be GONE (the hand-rolled input layer):**'
+            echo '```'
+            for c in dev/arena/pvpai/client/ui/AiSurface.class \
                      dev/arena/pvpai/client/ui/SettingsSurface.class \
                      dev/arena/pvpai/client/widgets/WidgetKit.class \
-                     dev/arena/pvpai/ui/Control.class \
-                     dev/arena/pvpai/ui/PanelInput.class; do
-              if unzip -l "$jar" | grep -q " $c$"; then echo "present  $c"; else echo "MISSING  $c"; fi
+                     dev/arena/pvpai/ui/PanelInput.class \
+                     dev/arena/pvpai/ui/Control.class; do
+              if unzip -l "$jar" | grep -q " $c$"; then echo "STILL PRESENT  $c"; else echo "gone  $c"; fi
             done
             echo '```'
             echo
