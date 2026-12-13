@@ -7,6 +7,18 @@
   `services.gradle.org` — Loom downloads Mojang's libraries during the first configuration.
 * No IDE is required; the Gradle wrapper handles everything else.
 
+## Verify without Gradle
+
+If Gradle cannot reach the network, `tools/typecheck` reproduces the checks the author ran: it
+compiles the AI core for real, runs the core tests, and type-checks the whole mod against
+`tools/typecheck/stubs` (a hand-written stand-in for the 26.3 API, never shipped).
+
+```bash
+tools/typecheck/scripts/typecheck.sh core
+tools/typecheck/scripts/selftest.sh
+tools/typecheck/scripts/typecheck.sh all
+```
+
 ## Commands
 
 ```bash

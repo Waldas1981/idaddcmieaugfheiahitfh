@@ -31,7 +31,10 @@ This table is the honest summary. The full matrix with sources and reasoning is 
 
 | Area | State |
 | --- | --- |
-| Build with Gradle/Gradle wrapper | **Works when a JDK 25 and Maven access are available.** This project was written and reviewed without either: the sandbox it was authored in has no compiler and no access to `maven.fabricmc.net` or Mojang's libraries. See *Build status* below. |
+| Compile the AI core (real compiler) | **Verified.** 38 files compile with zero errors under `ecj` at source/target 25. |
+| Compile the whole mod (core + client) | **Verified against a stub of the 26.3 API** built from Fabric's `26.3` branch and Yarn mappings — zero errors. Not yet compiled against real Minecraft jars. |
+| Self tests | **Verified: 82 / 82 pass**, including a 400-tick sparring match. |
+| `./gradlew build` producing a jar | **Not run.** Needs Maven access to Mojang/Fabric repos, which this environment does not have. |
 | Dependency versions (MC 26.3, Loader 0.20.1, Fabric API 0.169.0+26.3, Loom 1.19-SNAPSHOT, Java 25) | **Verified** against `meta.fabricmc.net` and Fabric's official `26.3` example-mod branch. |
 | AI decision core (observation → threat → goal → intent) | **Implemented and exercised** by dependency-free self tests (`./gradlew runSelfTest`). |
 | Combat timing, cooldowns, crits, sprint knockback, shield break | **Implemented**; the rules are vanilla and documented, the *execution* is untested in a live game here. |
@@ -42,24 +45,35 @@ This table is the honest summary. The full matrix with sources and reasoning is 
 | Dashboard, settings, HUD, activity log | **Implemented** as widget surfaces hosted on vanilla screens. |
 | Imitation learning | **Optional and untrained.** The recorder and the trainer exist; no model ships, and the UI says so. |
 | Run in Minecraft | **Not tested.** No game client was available in the authoring environment. |
+| Real jar | **Not produced.** The stub harness compiles the sources; only Gradle can produce the remapped jar. |
 
 ---
 
-## Build status (read this before you report a bug)
+## Build status (read this before reporting a bug)
 
-The environment this project was authored in had:
+The authoring environment had network access to GitHub, PyPI and npm only — **not** to
+`maven.fabricmc.net`, `libraries.minecraft.net`, `services.gradle.org` or `repo1.maven.org`. So
+Minecraft and Fabric API jars could not be downloaded, and `./gradlew build` could not be run.
 
-* no JDK and no `javac` (only a JRE bundled in a Python wheel),
-* outbound access to GitHub, PyPI and npm only,
-* **no** access to `maven.fabricmc.net`, `libraries.minecraft.net`, `services.gradle.org` or
-  `repo1.maven.org`.
+What was done instead, and what you can reproduce:
 
-So: **the project has not been compiled or run.** The source was checked with a static pass over
-the whole codebase (balanced structure, every project type imported, no duplicate top-level types,
-consistent API usage) and the Minecraft-independent half is covered by tests that can run without
-a game. Where 26.3 APIs are known to have moved, the code states which path it uses and why.
+* The **AI core** (`src/main`, 38 files, no Minecraft types) is compiled with a real Java 25
+  compiler: **0 errors**, and its tests **run: 82/82 pass**.
+* The **whole mod**, client layer included, is compiled against `tools/typecheck/stubs` — minimal
+  stand-ins for exactly the 26.3/Fabric API the mod calls, written from Fabric's `26.3` branch
+  sources: **0 errors**. This catches typos, wrong imports and signature drift; it cannot prove the
+  real game agrees with a stub.
+* Nothing was run inside Minecraft. Frame timings, key behaviour and the look of the UI are
+  **untested in-game**.
 
-To build it yourself, on any machine with JDK 25 and normal network access:
+```bash
+# verify like the author did, with only a JDK 25 + an ECJ jar
+tools/typecheck/scripts/typecheck.sh core   # real compile of the AI core
+tools/typecheck/scripts/selftest.sh         # compile + run the core tests (82 assertions)
+tools/typecheck/scripts/typecheck.sh all    # whole mod against tools/typecheck/stubs
+```
+
+To build a real jar, on any machine with JDK 25 and normal network access:
 
 ```bash
 ./gradlew runSelfTest     # dependency-free tests for the AI core
@@ -68,7 +82,8 @@ To build it yourself, on any machine with JDK 25 and normal network access:
 ```
 
 If `./gradlew build` fails, the first places to look are listed in
-[`docs/BUILD.md`](docs/BUILD.md#troubleshooting).
+[`docs/BUILD.md`](docs/BUILD.md#troubleshooting). If it fails inside `tools/typecheck/stubs`,
+that is a harness problem, not a mod problem — those files never ship.
 
 ---
 

@@ -3,6 +3,20 @@
 Every claim in this project is tagged with how strongly it is supported. Nothing here was tested
 in a running Minecraft client, because none was available while the project was written.
 
+**Update — what has actually been executed since the first draft:**
+
+* The AI core (38 files, no Minecraft imports) **compiles with a real Java 25 compiler, 0 errors**
+  (`tools/typecheck/scripts/typecheck.sh core`).
+* The core **self tests run and pass: 82 assertions** (`tools/typecheck/scripts/selftest.sh`),
+  including a 400-tick sparring match with reach, cooldown, healing, shield use and knockback
+  modelled.
+* The **whole mod**, client layer included, **type-checks with 0 errors** against
+  `tools/typecheck/stubs`, a minimal hand-written stand-in for the 26.3 client + Fabric API used by
+  this mod.
+* `./gradlew build` was **not** run: this environment has no access to Mojang's or Fabric's Maven
+  repositories, so no Minecraft jar was ever downloaded. No `.jar` was produced.
+* Nothing was run inside Minecraft.
+
 Legend:
 
 * **verified** — checked against an official or primary source, or against Fabric's own source at
@@ -36,6 +50,9 @@ branch wherever a name was uncertain:
 
 | Concern | Evidence | What the code does |
 | --- | --- | --- |
+| Block classification | Yarn puts the registry at `net.minecraft.block`; `Blocks.<FIELD>` names are the least stable thing to key on | Compares registry ids plus `getCollisionShape(...).isEmpty()`; no `Blocks.` field is referenced anywhere |
+| Widget classes | `AbstractButton`, `AbstractSliderButton`, `AbstractWidget` are not visible in the mappings available here | The UI owns its own hit-tested `Control` list instead of guessing widget signatures |
+| Extractor draw calls | Fabric `26.3` test mods call `graphics.text(Font,String,int,int,int)`, `centeredText`, `fill`, `guiWidth`, `guiHeight` | Only those five are used, all behind `widgets/Draw` |
 | HUD rendering type | `fabric-rendering-v1` branch `26.3`: `HudElement#extractRenderState(GuiGraphicsExtractor, DeltaTracker)` | Uses `GuiGraphicsExtractor`, never `GuiGraphics` |
 | HUD registration | `HudElementRegistry.attachElementAfter(Identifier, Identifier, HudElement)` | Registers after `VanillaHudElements.BOSS_BAR` |
 | Screen rendering | `fabric-screen-api-v1` branch `26.3`: `ScreenEvents.beforeExtract/afterExtract` take `GuiGraphicsExtractor` | Draws through `ScreenEvents.afterExtract` |
@@ -119,12 +136,25 @@ reach gating, cooldown gating, shield-breaking choice, target filtering, hazard 
 around a wall, healing thresholds, emergency release, and a 400-tick fight against a moving
 opponent. It prints PASS/FAIL and exits non-zero on failure, so it can be wired into CI.
 
-**It has not been run yet**, because the authoring sandbox has no JDK. Run it first when you have
-Java 25:
+**It has been run**: 82 assertions pass. The output of the last run:
+
+```
+fight summary: ticks=47 swings=2 hits=2 botHits=4 crits=0 heals=1 blocks=12 finalBotHp=6 finalHp=0
+Result: 82 passed, 0 failed
+```
+
+Run it yourself either way:
 
 ```bash
-./gradlew runSelfTest
+tools/typecheck/scripts/selftest.sh   # nothing but a JDK 25 and an ECJ jar
+./gradlew runSelfTest                 # same tests through Gradle
 ```
+
+The sparring match is a model, not Minecraft. It proved three real behavioural defects that a
+static review missed, all now fixed: the AI walked into its opponent's hitbox instead of resetting
+spacing, it never raised its shield while healing under pressure, and its retreat vector could
+point at the target because it was taken from the first step of an A* route instead of from
+"away".
 
 ---
 
