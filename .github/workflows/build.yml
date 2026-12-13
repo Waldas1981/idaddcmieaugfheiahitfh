@@ -174,6 +174,29 @@ jobs:
             done
           done
 
+      # The download link people are given must point at a real release, not only at the rolling
+      # pre-release (which GitHub hides from the default Releases page). This attaches the same
+      # jar that was just built to the named release, creating it if it does not exist yet.
+      # It is best-effort: a release that cannot be updated must not fail a good build.
+      - name: Attach the jar to the release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          version=$(sed -n 's/^mod_version=//p' gradle.properties)
+          tag="v${version}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" \
+              --title "Arena PvP AI ${version} - Minecraft 26.3" \
+              --notes-file docs/RELEASE_NOTES.md \
+              --target "$GITHUB_SHA" || true
+          fi
+          for f in build/libs/*.jar; do
+            case "$f" in *-sources.jar) continue;; esac
+            gh release upload "$tag" "$f" --clobber && echo "attached $(basename "$f") to $tag"
+          done
+
       - name: Inspect the published jar
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
