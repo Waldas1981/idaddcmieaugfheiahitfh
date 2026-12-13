@@ -33,17 +33,38 @@ jobs:
         with:
           java-version: '25'
           distribution: 'microsoft'
-      # The ECJ release that supports -source 25 changes over time, so pick the newest one that
-      # actually compiles a Java 25 file rather than pinning a version that may be too old.
+      # Needs a batch compiler that can do -source 25. The version that can changes over time, so
+      # this reads the version list and picks the newest release that compiles a probe file, rather
+      # than pinning a guess. Both Maven Central and its mirror are tried, because Central
+      # rate-limits shared runner egress with HTTP 429.
       - name: Fetch an Eclipse batch compiler that supports Java 25
         run: |
-          base=https://repo1.maven.org/maven2/org/eclipse/jdt/ecj
-          versions=$(curl -sSL "$base/maven-metadata.xml" \
-            | sed -n 's:.*<version>\(.*\)</version>.*:\1:p' | tail -8 | tac)
+          set -euo pipefail
+          mirror=https://maven-central.storage-download.googleapis.com/maven2/org/eclipse/jdt/ecj
+          central=https://repo1.maven.org/maven2/org/eclipse/jdt/ecj
           printf 'class Probe { void f() {} }\n' > "$RUNNER_TEMP/Probe.java"
+
+          metadata=""
+          for base in "$mirror" "$central"; do
+            if metadata=$(curl -fsSL --retry 4 --retry-delay 5 "$base/maven-metadata.xml" 2>/dev/null); then
+              echo "version list from $base"
+              break
+            fi
+          done
+          [[ -n "$metadata" ]] || { echo "could not read the ECJ version list" >&2; exit 1; }
+
+          versions=$(printf '%s' "$metadata" \
+            | sed -n 's:.*<version>\(.*\)</version>.*:\1:p' | tail -10 | tac)
           for v in $versions; do
             echo "trying ecj $v"
-            curl -sSL -o "$RUNNER_TEMP/ecj.jar" "$base/$v/ecj-$v.jar" || continue
+            got=0
+            for base in "$mirror" "$central"; do
+              if curl -fsSL --retry 2 --retry-delay 3 -o "$RUNNER_TEMP/ecj.jar" "$base/$v/ecj-$v.jar" 2>/dev/null; then
+                got=1
+                break
+              fi
+            done
+            [[ $got -eq 1 ]] || continue
             if java -jar "$RUNNER_TEMP/ecj.jar" -source 25 -target 25 \
               -d "$RUNNER_TEMP/probe" "$RUNNER_TEMP/Probe.java" >/dev/null 2>&1; then
               echo "using ecj $v"
@@ -51,8 +72,9 @@ jobs:
               exit 0
             fi
           done
-          echo "no ECJ release on Maven Central could compile Java 25" >&2
+          echo "no ECJ release could compile Java 25" >&2
           exit 1
+
       - name: Type-check the core (no Minecraft)
         run: bash tools/typecheck/scripts/typecheck.sh core
       - name: Type-check the whole mod against the stubs
@@ -125,18 +147,33 @@ jobs:
         run: |
           set -euo pipefail
           tag=dev-build
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" \
-            --prerelease --title "Development build" --target "arena/a46e114b-idaddcmieaugfheiahitfh" \
-            --notes "Built automatically from every push. Not a release; no warranty."
+          # A tag created by the first run of this workflow points at whatever SHA existed then, so
+          # the release can exist while the tag is stale or absent for a newer commit. Both the
+          # "create" and the "already exists" paths are treated as fine; only the upload matters.
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            for attempt in 1 2 3; do
+              if gh release create "$tag" --prerelease --title "Development build" \
+                --notes "Built automatically from every push. Not a release; no warranty." \
+                --target "$GITHUB_SHA"; then
+                break
+              fi
+              echo "::warning::release create failed (attempt $attempt); retrying"
+              sleep 15
+              gh release view "$tag" >/dev/null 2>&1 && break
+            done
+          fi
           for f in build/libs/*.jar; do
             case "$f" in *-sources.jar) continue;; esac
-            gh release upload "$tag" "$f" --clobber
+            for attempt in 1 2 3; do
+              if gh release upload "$tag" "$f" --clobber; then
+                echo "uploaded $(basename "$f")"
+                break
+              fi
+              echo "::warning::upload of $f failed (attempt $attempt); retrying"
+              sleep 10
+            done
           done
 
-      # Verifies what was actually published, not what was built: the jar is downloaded back from
-      # the release and its manifest and contents are printed. Release assets are served from a
-      # host the authoring sandbox cannot reach, so this is the only way the artefact can be
-      # inspected from there.
       - name: Inspect the published jar
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
