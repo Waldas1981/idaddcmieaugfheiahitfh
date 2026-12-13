@@ -1,6 +1,10 @@
 package net.minecraft.client.input;
-public class KeyEvent {
-    public int key() { return 0; }
-    public int scancode() { return 0; }
-    public int modifiers() { return 0; }
+/** 26.3 record: (key, keycode, modifiers). */
+public final class KeyEvent implements InputWithModifiers {
+    private final int key, keycode, modifiers;
+    public KeyEvent(int key, int keycode, int modifiers) { this.key = key; this.keycode = keycode; this.modifiers = modifiers; }
+    public int key() { return key; }
+    public int keycode() { return keycode; }
+    public int input() { return key; }
+    public int modifiers() { return modifiers; }
 }

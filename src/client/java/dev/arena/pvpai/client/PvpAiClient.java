@@ -17,6 +17,8 @@ import dev.arena.pvpai.metrics.SessionStats;
 import dev.arena.pvpai.safety.SafetyController;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import dev.arena.pvpai.client.ui.PvpAiScreen;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import org.slf4j.Logger;
@@ -81,6 +83,12 @@ public final class PvpAiClient implements ClientModInitializer {
         if (model.load(modelPath)) activity.info("Loaded imitation model from " + modelPath);
 
         ClientTickEvents.END_CLIENT_TICK.register(this::onTick);
+        // If the client closes the panel by any route other than this mod's close button (Escape
+        // handled by vanilla, a resize, leaving the world), the registry must stop believing its
+        // screen is still open or the next open would be a no-op.
+        ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
+            if (!(screen instanceof PvpAiScreen)) ScreenRegistry.forget();
+        });
         ScreenRegistry.register();
         activity.info("PvP AI ready. Press " + Compat.keyName(KeyBinds.openMenu) + " to open the menu.");
     }
@@ -104,9 +112,9 @@ public final class PvpAiClient implements ClientModInitializer {
         }
 
         // ---- safety --------------------------------------------------------------------
-        // Our own surfaces are hosted on a vanilla screen, so they must not count as "the player
-        // opened a menu and stopped playing" - unless the user asked for that behaviour.
-        boolean screenOpen = Compat.currentScreen(mc) != null && !ScreenRegistry.isOpen();
+        // The dashboard is a screen this mod owns, and the AI is meant to keep running while it is
+        // open. Any *other* screen means the player is in a menu, which stops the AI by default.
+        boolean screenOpen = Compat.foreignScreenOpen(mc);
         if (screenOpen) screenOpenTicks++; else screenOpenTicks = 0;
         String dimension = Compat.dimensionId(mc.level);
         if (isRunning() && cfg.safety.stopOnDimensionChange && !lastDimension.isEmpty()

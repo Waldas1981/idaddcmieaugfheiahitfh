@@ -3,6 +3,7 @@ package dev.arena.pvpai.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import dev.arena.pvpai.client.ui.ScreenRegistry;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -42,82 +43,70 @@ public final class Compat {
     // nothing per tick.
 
     /**
-     * The screen the client is currently showing.
+     * Shows a screen.
      *
-     * <p>{@code Minecraft.screen} is not public in 26.3 (the client renders screens through its own
-     * pipeline), so this asks for the accessor and falls back to the field. Returns null when the
-     * player is in the world with no menu open.
+     * <p>26.3 renamed the setter to {@code setScreenAndShow}; the classic name is tried second so
+     * this keeps working if either returns. {@code setScreenAndShow(null)} is how vanilla returns
+     * to the world, so the same method covers both directions.
      */
-    public static Screen currentScreen(Minecraft mc) {
-        if (mc == null) return null;
-        Object v = read(mc, SCREEN_GETTERS, new String[]{"screen", "currentScreen"});
-        return v instanceof Screen screen ? screen : null;
-    }
-
-    /** Shows a screen, tolerating both the 26.3 setter name and the classic one. */
     public static void showScreen(Minecraft mc, Screen screen) {
-        if (mc == null || screen == null) return;
+        if (mc == null) return;
         for (String name : new String[]{"setScreenAndShow", "setScreen"}) {
             if (invoke(mc, name, Screen.class, screen)) return;
         }
     }
 
-    /** Returns to the world. The null argument is what vanilla uses for "no screen". */
+    /** Returns to the world, but only if the screen being dismissed is still the mod's own. */
     public static void dismissScreen(Minecraft mc, Screen expect) {
-        if (mc == null || currentScreen(mc) != expect) return;
-        for (String name : new String[]{"setScreenAndShow", "setScreen"}) {
-            if (invoke(mc, name, Screen.class, null)) return;
-        }
+        if (mc == null || expect == null) return;
+        if (currentScreen(mc) != expect) return;
+        showScreen(mc, null);
     }
 
     /**
-     * The screen this mod should attach its widgets to when no menu is open.
+     * The screen the client is showing, or null.
      *
-     * <p>26.3's chat screen constructor takes a second argument, so this goes through reflection and
-     * returns null if it cannot build one; the caller then simply keeps its widgets for next time
-     * rather than crashing.
+     * <p>Minecraft 26.3 keeps this out of reach: {@code Minecraft} has no {@code screen} field and no
+     * accessor for one (checked with {@code javap -p}, which includes private members). Returning
+     * null is therefore the honest answer for "unknown", and this mod tracks the screen it opened
+     * itself instead of pretending to look it up.
      */
-    public static Screen hostScreen(Minecraft mc) {
-        try {
-            Class<?> chat = Class.forName("net.minecraft.client.gui.screens.ChatScreen");
-            for (var ctor : chat.getConstructors()) {
-                Class<?>[] types = ctor.getParameterTypes();
-                if (types.length == 2 && types[0] == String.class && types[1] == boolean.class) {
-                    return (Screen) ctor.newInstance("", false);
-                }
-                if (types.length == 1 && types[0] == String.class) {
-                    return (Screen) ctor.newInstance("");
-                }
-            }
-        } catch (ReflectiveOperationException | LinkageError ignored) {
-            // Fall through: no host screen is a cosmetic loss, not a failure.
-        }
-        return null;
+    public static Screen currentScreen(Minecraft mc) {
+        if (mc == null) return null;
+        // Kept as a lookup rather than deleted: if a future drop exposes one of these names, this
+        // starts working again with no other change.
+        Object v = read(mc, SCREEN_GETTERS, new String[]{"screen", "currentScreen"});
+        return v instanceof Screen screen ? screen : null;
     }
 
-    /** Screen.clearWidgets() is protected in 26.3; this calls it if the runtime will let us. */
-    public static void clearScreenWidgets(Screen screen) {
-        if (screen == null) return;
-        for (String name : new String[]{"clearWidgets", "clearChildren", "clearAndInit"}) {
-            if (invoke(screen, name)) return;
-        }
+    /**
+     * True when a screen the mod did not open is on top of the game.
+     *
+     * <p>26.3 gives no way to ask which screen is showing, so this uses the one side effect that
+     * always accompanies one: the client releases the mouse cursor when a screen takes over and
+     * grabs it again in the world. That is a heuristic, and it is marked as one - if the accessor
+     * ever disappears this returns false and the "stop when a screen opens" setting simply stops
+     * firing, which is the safe direction (the AI keeps running rather than being killed by a
+     * guess).
+     */
+    public static boolean foreignScreenOpen(Minecraft mc) {
+        if (mc == null || mc.player == null) return false;
+        if (ScreenRegistry.isOpen()) return false;
+        Object grabbed = invokeFor(mc.mouseHandler, new String[]{"isMouseGrabbed"}, new Class<?>[0]);
+        return grabbed instanceof Boolean b && !b;
     }
 
     /**
      * True when the player has hidden the HUD (F1).
      *
-     * <p>In 26.3 this moved off {@code Options.hideGui} into a callback, so both shapes are tried.
+     * <p>26.3 removed {@code Options.hideGui}; there is no public replacement on {@code Options}, so
+     * this returns false and the overlay honours the mod's own "show HUD" setting instead of
+     * silently guessing. Drawing over a hidden HUD is a cosmetic issue, not a safety one.
      */
     public static boolean hudHidden(Minecraft mc) {
         if (mc == null || mc.options == null) return false;
         Object v = read(mc.options, new String[]{"hideGui", "hudHidden"}, new String[]{"hideGui"});
-        if (v instanceof Boolean b) return b;
-        if (v instanceof java.util.function.BooleanSupplier s) return s.getAsBoolean();
-        if (v instanceof java.util.function.Supplier<?> s) {
-            Object inner = s.get();
-            if (inner instanceof Boolean b2) return b2;
-        }
-        return false;
+        return v instanceof Boolean b && b;
     }
 
     /** The dimension id, e.g. {@code minecraft:overworld}, without assuming the helper's name. */

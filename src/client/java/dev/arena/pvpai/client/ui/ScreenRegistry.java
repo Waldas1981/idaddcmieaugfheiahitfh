@@ -2,91 +2,77 @@ package dev.arena.pvpai.client.ui;
 
 import dev.arena.pvpai.client.Compat;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 
 /**
- * Owns the mod's two UI surfaces and the screen they are hosted on.
+ * Owns the mod's UI.
  *
- * <p>26.3 asks mods not to subclass {@code Screen}; instead the mod attaches widgets to an existing
- * vanilla screen. Chat is used as the neutral host when no other screen is open, because it is a
- * plain, always-available screen that does not run its own game logic.
+ * <p>Because a 26.3 mod cannot find the screen the client is showing ({@code Minecraft} has no
+ * accessor for it), this class tracks the screen it opened itself. That is all the state it needs:
+ * the panel is always either the screen we last showed, or gone.
  */
 public final class ScreenRegistry {
 
-    private static long nextId = 1;
-    private static Screen host;
-    private static long hostSurface = -1;
-    private static boolean settingsOpen;
+    private static Screen current;
+    private static PvpAiScreen surface;
+
+    /** True when the mod asked the client to close its own screen, so a stop is not blamed on it. */
     private static boolean closing;
 
     private ScreenRegistry() {}
 
-    /** Called once during client init. Kept for symmetry and future screen hooks. */
+    /** Called once during client init. Kept for symmetry with the other registries. */
     public static void register() { }
 
     public static void openDashboard() {
-        open(null);
+        open(false);
     }
 
     public static void openSettings() {
-        open(Boolean.TRUE);
-    }
-
-    public static void refresh() {
-        if (host == null) return;
-        long id = hostSurface;
-        clearWidgets(host);
-        hostSurface = -1;
-        attach(host, id);
-    }
-
-    private static void open(Boolean settings) {
-        Minecraft mc = Minecraft.getInstance();
-        settingsOpen = settings != null;
-        closing = false;
-        Screen current = Compat.currentScreen(mc);
-        if (host == null || current != host) {
-            // 26.3 renders screens through a different pipeline and Minecraft no longer exposes a
-            // plain settable `screen` field, so the screen is reached through Compat.
-            host = current != null ? current : Compat.hostScreen(mc);
-            Compat.showScreen(mc, host);
-        }
-        hostSurface = -1;
-        attach(host, nextId++);
+        open(true);
     }
 
     /**
-     * Removes this mod's widgets from a screen.
+     * Opens the panel, or switches an already-open panel between dashboard and settings.
      *
-     * <p>Screen.clearWidgets() is protected in 26.3, so it cannot be called from here directly.
-     * Compat resolves whatever the current name is; if the method cannot be found this becomes a
-     * no-op rather than a crash, and refresh() re-attaches on top, which is the safe failure.
+     * <p>Switching uses {@link #rebuild()} rather than showing a new screen, so the panel never
+     * flickers through "no screen" and the world does not re-apply its input state twice.
      */
-    private static void clearWidgets(Screen screen) {
-        Compat.clearScreenWidgets(screen);
+    private static void open(boolean settings) {
+        if (surface != null && surface.isSettings() != settings) {
+            surface.switchTo(settings);
+            return;
+        }
+        if (surface != null) return;
+        Screen screen = settings ? PvpAiScreen.settings() : PvpAiScreen.dashboard();
+        current = screen;
+        surface = (PvpAiScreen) screen;
+        Compat.showScreen(Minecraft.getInstance(), screen);
     }
 
-    private static void attach(Screen screen, long id) {
-        if (hostSurface == id) return;
-        hostSurface = id;
-        if (settingsOpen) SettingsSurface.attach(screen, id);
-        else AiSurface.attach(screen, id);
+    /** Re-lays-out the open panel in place, used when a tab changes. */
+    public static void refresh() {
+        if (surface != null) surface.rebuild();
     }
 
     public static void close() {
         if (closing) return;
         closing = true;
-        Minecraft mc = Minecraft.getInstance();
-        if (host != null) {
-            clearWidgets(host);
-            Compat.dismissScreen(mc, host);
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            if (current != null) Compat.dismissScreen(mc, current);
+        } finally {
+            current = null;
+            surface = null;
+            closing = false;
         }
-        host = null;
-        hostSurface = -1;
-        settingsOpen = false;
-        closing = false;
     }
 
-    public static boolean isOpen() { return host != null; }
+    /** Called by the client when its own screen closes for any reason (Escape, world unload). */
+    public static void forget() {
+        current = null;
+        surface = null;
+    }
+
+    public static boolean isOpen() { return surface != null; }
 }

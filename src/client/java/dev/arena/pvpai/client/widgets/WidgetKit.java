@@ -1,24 +1,26 @@
 package dev.arena.pvpai.client.widgets;
 
 import dev.arena.pvpai.client.Compat;
-import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
-import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
-import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
-import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * A small retained-mode panel hosted on a vanilla {@link Screen}.
+ * The retained-mode panel behind both of this mod's surfaces.
  *
- * <p>26.3's screen API gives mods per-screen events ({@code afterExtract}, mouse and keyboard)
- * instead of a screen subclass, so the panel draws itself and hit-tests its own controls. Keeping
- * every control in one list means the whole surface has exactly one input path, which is also what
- * makes the "click outside the panel does nothing" and "Escape closes the panel, not the chat
- * screen" behaviours easy to guarantee.
+ * <p>It is drawn and hit-tested by {@link PvpAiScreen}, which is a real {@code Screen} subclass. That
+ * matters: in Minecraft 26.3 {@code Minecraft} has no {@code screen} field and no getter for one at
+ * all, so a mod cannot discover an open screen to attach to. The supported path is to own the
+ * screen, and this panel expects exactly that.
+ *
+ * <p>Coordinates here are absolute GUI pixels, so one list of controls and one hit-test is the whole
+ * input path. That is what keeps "click outside the panel does nothing" and "Escape closes the panel,
+ * not the world" honest.
  */
 public final class WidgetKit {
 
@@ -28,11 +30,10 @@ public final class WidgetKit {
     private String subtitle = "";
     private Painter background;
     private Painter foreground;
-    private Runnable onClose;
-    private boolean attached;
-    private boolean open = true;
-    private Screen host;
     private Control dragging;
+
+    /** The screen this panel is being shown on. Set by {@link PvpAiScreen#init()}. */
+    public Screen screen;
 
     public WidgetKit bounds(int x, int y, int w, int h) {
         this.x = x; this.y = y; this.w = w; this.h = h;
@@ -49,8 +50,6 @@ public final class WidgetKit {
 
     public WidgetKit foreground(Painter painter) { this.foreground = painter; return this; }
 
-    public WidgetKit onClose(Runnable action) { this.onClose = action; return this; }
-
     public int x() { return x; }
     public int y() { return y; }
     public int w() { return w; }
@@ -58,6 +57,7 @@ public final class WidgetKit {
     public int right() { return x + w; }
     public int bottom() { return y + h; }
     public String title() { return title; }
+    public Font font() { return screen.getFont(); }
 
     public <T extends Control> T add(T control) {
         controls.add(control);
@@ -66,112 +66,20 @@ public final class WidgetKit {
 
     public List<Control> controls() { return controls; }
 
-    public boolean isOpen() { return open; }
-
-    /** Called by the surface when the user asks to close it; keeps the panel and registry in sync. */
-    public void requestClose() {
-        if (!open) return;
-        open = false;
-        close();
+    /** True when the point is inside the panel chrome, so outside clicks can be ignored. */
+    public boolean contains(double mx, double my) {
+        return mx >= x - 8 && mx <= right() + 8 && my >= y - 30 && my <= bottom() + 8;
     }
 
-    private void close() {
-        restore();
-        if (onClose != null) onClose.run();
-    }
+    // ------------------------------------------------------------------ drawing
 
-    /** Attaches this panel to a screen exactly once. Safe to call again after {@link #restore()}. */
-    public void attach(Screen screen) {
-        if (attached) return;
-        attached = true;
-        host = screen;
-
-        ScreenEvents.afterExtract(screen).register((s, g, mouseX, mouseY, delta) -> {
-            if (!open) return;
-            // Dim the world so the panel reads as a modal surface.
-            Draw.panel(g, 0, 0, Draw.screenWidth(g), Draw.screenHeight(g), Theme.SCRIM);
-            drawChrome(g);
-            if (background != null) background.paint(g, mouseX, mouseY);
-            for (Control c : controls) drawControl(g, c, mouseX, mouseY);
-            if (foreground != null) foreground.paint(g, mouseX, mouseY);
-        });
-
-        ScreenMouseEvents.beforeMouseClick(screen).register((s, event) -> {
-            if (!open) return;
-            Minecraft mc = Minecraft.getInstance();
-            double mouseX = Compat.mouseGuiX(mc);
-            double mouseY = Compat.mouseGuiY(mc);
-            // Fabric's event exposes the raw button; only the left button drives the panel.
-            if (event.button() != 0) return;
-            for (Control c : controls) {
-                if (c.hovered(mouseX, mouseY)) {
-                    press(c, mouseX);
-                    return;
-                }
-            }
-        });
-
-        ScreenMouseEvents.beforeMouseRelease(screen).register((s, event) -> dragging = null);
-
-        ScreenMouseEvents.beforeMouseScroll(screen).register((s, mouseX, mouseY, horizontal, vertical) -> {
-            if (!open) return;
-            if (mouseX < x || mouseX > right() || mouseY < y || mouseY > bottom()) return;
-            if (vertical == 0) return;
-            // Wheel nudges any slider the cursor is over, so a fine value can be reached without
-            // pixel-hunting the handle.
-            for (Control c : controls) {
-                if (c.kind == Control.Kind.SLIDER && c.hovered(mouseX, mouseY)) {
-                    adjust(c, vertical > 0 ? c.step : -c.step);
-                    return;
-                }
-            }
-        });
-
-        ScreenKeyboardEvents.beforeKeyPress(screen).register((s, event) -> {
-            if (!open) return;
-            if (event.key() == 256) { // Escape
-                requestClose();
-            }
-        });
-    }
-
-    /** Removes this panel from the host screen. The vanilla screen is left exactly as it was. */
-    public void restore() {
-        open = false;
-        dragging = null;
-        attached = false;
-        host = null;
-    }
-
-    private void press(Control c, double mouseX) {
-        switch (c.kind) {
-            case BUTTON -> {
-                if (c.onClick != null) c.onClick.accept(c);
-            }
-            case TOGGLE -> {
-                boolean next = !c.on();
-                if (c.onToggle != null) c.onToggle.accept(next);
-            }
-            case SLIDER -> {
-                dragging = c;
-                setFromMouse(c, mouseX);
-            }
-        }
-    }
-
-    private void setFromMouse(Control c, double mouseX) {
-        double start = c.x + 2;
-        double span = Math.max(1, c.w - 4);
-        double ratio = Math.max(0, Math.min(1, (mouseX - start) / span));
-        double raw = c.min + (c.max - c.min) * ratio;
-        c.value = c.step > 0 ? Math.round(raw / c.step) * c.step : raw;
-        c.value = Math.max(c.min, Math.min(c.max, c.value));
-        if (c.onSlide != null) c.onSlide.accept(c.value);
-    }
-
-    private void adjust(Control c, double delta) {
-        c.value = Math.max(c.min, Math.min(c.max, c.snapped() + delta));
-        if (c.onSlide != null) c.onSlide.accept(c.value);
+    public void render(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+        // Dim the world so the panel reads as a modal surface over the game.
+        Draw.panel(g, 0, 0, Draw.screenWidth(g), Draw.screenHeight(g), Theme.SCRIM);
+        drawChrome(g);
+        if (background != null) background.paint(g, mouseX, mouseY);
+        for (Control c : controls) drawControl(g, c, mouseX, mouseY);
+        if (foreground != null) foreground.paint(g, mouseX, mouseY);
     }
 
     private void drawChrome(GuiGraphicsExtractor g) {
@@ -180,7 +88,9 @@ public final class WidgetKit {
         Draw.outline(g, px, py, pw, ph, Theme.BORDER_STRONG);
         Draw.panel(g, px, py, pw, 1, Theme.ACCENT);
         Draw.textShadow(g, title, x, y - 24, Theme.TEXT);
-        if (!subtitle.isEmpty()) Draw.right(g, Draw.ellipsis(subtitle, w - Draw.width(title) - 24), x + w, y - 24, Theme.TEXT_FAINT);
+        if (!subtitle.isEmpty()) {
+            Draw.right(g, Draw.ellipsis(subtitle, w - Draw.width(title) - 24), x + w, y - 24, Theme.TEXT_FAINT);
+        }
         Draw.divider(g, x, y - 12, w);
     }
 
@@ -251,6 +161,86 @@ public final class WidgetKit {
                 Draw.panel(g, knob - 1, trackY - 3, 3, 8, Theme.ACCENT);
             }
         }
+    }
+
+    // ------------------------------------------------------------------ input
+
+    /**
+     * @return true when a control consumed the click. False lets the caller close on outside clicks.
+     */
+    public boolean mouseClicked(MouseButtonEvent event) {
+        if (event.button() != 0) return false;
+        double mx = event.x();
+        double my = event.y();
+        for (Control c : controls) {
+            if (c.hovered(mx, my)) {
+                press(c, mx);
+                return true;
+            }
+        }
+        return contains(mx, my);
+    }
+
+    public void mouseReleased() { dragging = null; }
+
+    public void mouseDragged(MouseButtonEvent event) {
+        if (dragging != null) setFromMouse(dragging, event.x());
+    }
+
+    /** @return true when a slider consumed the scroll. */
+    public boolean mouseScrolled(double mx, double my, double vertical) {
+        if (!contains(mx, my) || vertical == 0) return false;
+        for (Control c : controls) {
+            if (c.kind == Control.Kind.SLIDER && c.hovered(mx, my)) {
+                adjust(c, vertical > 0 ? c.step : -c.step);
+                return true;
+            }
+        }
+        return true;
+    }
+
+    /** @return true when the key was consumed (Escape is handled by the screen). */
+    public boolean keyPressed(KeyEvent event) {
+        return false;
+    }
+
+    private void press(Control c, double mouseX) {
+        switch (c.kind) {
+            case BUTTON -> {
+                if (c.onClick != null) c.onClick.accept(c);
+            }
+            case TOGGLE -> {
+                boolean next = !c.on();
+                if (c.onToggle != null) c.onToggle.accept(next);
+            }
+            case SLIDER -> {
+                dragging = c;
+                setFromMouse(c, mouseX);
+            }
+        }
+    }
+
+    private void setFromMouse(Control c, double mouseX) {
+        double start = c.x + 2;
+        double span = Math.max(1, c.w - 4);
+        double ratio = Math.max(0, Math.min(1, (mouseX - start) / span));
+        double raw = c.min + (c.max - c.min) * ratio;
+        c.value = c.step > 0 ? Math.round(raw / c.step) * c.step : raw;
+        c.value = Math.max(c.min, Math.min(c.max, c.value));
+        if (c.onSlide != null) c.onSlide.accept(c.value);
+    }
+
+    private void adjust(Control c, double delta) {
+        c.value = Math.max(c.min, Math.min(c.max, c.snapped() + delta));
+        if (c.onSlide != null) c.onSlide.accept(c.value);
+    }
+
+    /** The cursor the panel wants, so sliders and buttons feel like controls. */
+    public boolean hoveringSlider(double mx, double my) {
+        for (Control c : controls) {
+            if (c.kind == Control.Kind.SLIDER && c.hovered(mx, my)) return true;
+        }
+        return dragging != null;
     }
 
     public interface Painter {

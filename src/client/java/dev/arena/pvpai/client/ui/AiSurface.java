@@ -19,7 +19,6 @@ import dev.arena.pvpai.core.WorldSnapshot;
 import dev.arena.pvpai.log.ActivityLog;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
 
 import java.util.List;
 import java.util.Map;
@@ -42,17 +41,19 @@ public final class AiSurface {
 
     private AiSurface() {}
 
-    static void attach(Screen screen, long ownerId) {
+    /**
+     * Populates the panel. Called by {@link PvpAiScreen} on every layout, so it must not keep any
+     * state of its own beyond the selected tab.
+     */
+    static void build(WidgetKit kit, int screenWidth, int screenHeight) {
         PvpAiClient ai = PvpAiClient.get();
         int panelX = 24;
         int panelY = 46;
-        int panelW = Math.max(360, screen.width - 48);
-        int panelH = Math.max(200, screen.height - 96);
+        int panelW = Math.max(360, screenWidth - 48);
+        int panelH = Math.max(200, screenHeight - 96);
 
-        WidgetKit kit = new WidgetKit()
-                .bounds(panelX, panelY, panelW, panelH)
-                .title("ARENA PVP AI", "Minecraft 26.3  ·  Fabric  ·  your server's rules always win")
-                .onClose(ScreenRegistry::close);
+        kit.bounds(panelX, panelY, panelW, panelH)
+                .title("ARENA PVP AI", "Minecraft 26.3  ·  Fabric  ·  your server's rules always win");
 
         // ---------------------------------------------------------------- header
         int bx = panelX;
@@ -122,8 +123,6 @@ public final class AiSurface {
                 if (!stop.isEmpty()) Draw.text(g, Draw.ellipsis(stop, panelW / 2), panelX, footY - 14, Theme.WARN);
             }
         });
-
-        kit.attach(screen);
     }
 
     // -------------------------------------------------------------------- chrome

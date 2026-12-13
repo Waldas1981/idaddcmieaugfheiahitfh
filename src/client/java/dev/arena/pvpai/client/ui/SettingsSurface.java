@@ -8,7 +8,6 @@ import dev.arena.pvpai.client.widgets.Theme;
 import dev.arena.pvpai.client.widgets.WidgetKit;
 import dev.arena.pvpai.config.KitRegistry;
 import dev.arena.pvpai.config.PvpConfig;
-import net.minecraft.client.gui.screens.Screen;
 
 /**
  * Settings surface. Every control writes straight into the live config and saves immediately, so
@@ -25,16 +24,18 @@ public final class SettingsSurface {
 
     private SettingsSurface() {}
 
-    static void attach(Screen screen, long ownerId) {
+    /**
+     * Populates the panel. Called by {@link PvpAiScreen} on every layout; every control writes into
+     * the live config and saves on change, so the panel and the engine cannot disagree.
+     */
+    static void build(WidgetKit kit, int screenWidth, int screenHeight) {
         int panelX = 24;
         int panelY = 46;
-        int panelW = Math.max(380, screen.width - 48);
-        int panelH = Math.max(210, screen.height - 96);
+        int panelW = Math.max(380, screenWidth - 48);
+        int panelH = Math.max(210, screenHeight - 96);
 
-        WidgetKit kit = new WidgetKit()
-                .bounds(panelX, panelY, panelW, panelH)
-                .title("PVP AI SETTINGS", "every change saves immediately to config/pvpai.json")
-                .onClose(ScreenRegistry::close);
+        kit.bounds(panelX, panelY, panelW, panelH)
+                .title("PVP AI SETTINGS", "every change saves immediately to config/pvpai.json");
 
         int tx = panelX;
         for (int i = 0; i < TABS.length; i++) {
@@ -228,8 +229,6 @@ public final class SettingsSurface {
             Draw.text(g, Draw.ellipsis("config: " + ConfigManager.path(), panelW),
                     panelX, panelY + panelH - 18, Theme.TEXT_FAINT);
         });
-
-        kit.attach(screen);
     }
 
     private static void slider(WidgetKit kit, int x, int y, int w, String label, double min, double max,
