@@ -1,11 +1,33 @@
-# Arena PvP AI 0.3.0
+# Arena PvP AI 0.4.0
 
 A client-side PvP assistant for **Minecraft 26.3** (Fabric). Download the jar below and drop it in
 `.minecraft/mods`.
 
-- **File:** `pvpai-0.3.0.jar`
+- **File:** `pvpai-0.4.0.jar`
 - **SHA-256:** printed by the build for each artefact; the release asset is the verified one
-- **Build:** commit `27132c6`, by GitHub Actions against real Minecraft 26.3 + Fabric API
+- **Build:** commit `c5729b4` lineage, by GitHub Actions against real Minecraft 26.3 + Fabric API
+
+## What changed in 0.4.0 - the panel was blank
+
+0.3.0 had a real bug, and it was mine. `PvpAiScreen` overrode `Screen.extractRenderState` to paint
+the dark backdrop, then relied on the base class to draw the buttons "afterwards". The base class
+does not draw them afterwards - that method *is* what draws them. Its bytecode walks the
+`renderables` list and calls `Renderable.extractRenderState` on every widget. Overriding it without
+calling `super` rendered the backdrop over the top of a list nobody drew: a panel with no buttons on
+it. That is why the UI "did not work" no matter what was wired up behind the buttons.
+
+The override now calls `super`, and the reasoning is recorded in a comment next to it so it does not
+get "tidied away" again. Two related things were fixed while I was in there:
+
+- Every in-panel rebuild now goes through `Screen.init(width, height)` instead of `init()`. The
+  two-argument form sets the width/height fields first; calling the one-argument form by hand lays
+  the panel out against the previous window size.
+- Gradle now retries Maven Central transport failures. A build died on `HTTP 429` from Central with
+  no code error in it, which looks like a broken mod and is not.
+
+The build now also disassembles the **published jar** and asserts that `PvpAiScreen` really does
+invoke `Screen.extractRenderState`, so this class of bug is checked against the artefact you
+download rather than against my memory of the API.
 
 ## Requirements
 
