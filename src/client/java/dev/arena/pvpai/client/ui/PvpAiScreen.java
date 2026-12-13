@@ -79,24 +79,31 @@ public final class PvpAiScreen extends Screen {
         }
     }
 
-    /** Rebuilds the controls in place, so labels and disabled states follow the real state. */
+    /**
+     * Rebuilds the controls in place.
+     *
+     * <p>Goes through {@code Screen.init(width, height)} rather than {@code init()} directly: the
+     * two-argument version sets the width/height fields first and then calls init(), and calling the
+     * one-argument form by hand would lay the panel out using whichever window size was set last.
+     * That is a resize bug waiting to happen, so every rebuild takes the same path vanilla does.
+     */
     void rebuildNow() {
-        init();
+        init(width, height);
     }
 
     void showSettings() {
         settings = true;
-        init();
+        rebuildNow();
     }
 
     void showDashboard() {
         settings = false;
-        init();
+        rebuildNow();
     }
 
     void selectSettingsTab(int index) {
         tab = index;
-        init();
+        rebuildNow();
     }
 
     void closeScreen() {
@@ -113,7 +120,13 @@ public final class PvpAiScreen extends Screen {
         // translucent scrim over a bright world made the buttons hard to see.
         g.fill(0, 0, g.guiWidth(), g.guiHeight(), 0xF0101216);
         drawChrome(g);
-        // Buttons draw themselves: vanilla renders registered widgets after this method.
+
+        // MANDATORY. Screen.extractRenderState is what iterates the `renderables` list and draws
+        // every widget registered with addRenderableWidget - verified from the class bytecode, which
+        // walks renderables and calls Renderable.extractRenderState on each. Overriding this method
+        // without calling super therefore draws nothing: the panel appeared with no buttons on it,
+        // which is exactly "the UI does not work". The version before this one had that bug.
+        super.extractRenderState(g, mouseX, mouseY, delta);
     }
 
     private void drawChrome(GuiGraphicsExtractor g) {
