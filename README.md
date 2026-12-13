@@ -86,7 +86,7 @@ sandbox, not about the project.
   which have been corrected against the real 26.3 jar via `javap` after they were caught lying.
 * **In CI (GitHub Actions, `.github/workflows/build.yml`):** `./gradlew build` against real
   Minecraft 26.3 and Fabric API, `runSelfTest` through Gradle's classpath, and a download-back
-  inspection of the published jar. All green.
+  inspection of the published jar which checks each UI class by name. All green.
 
 ```bash
 # verify like the author did, with only a JDK 25 + an ECJ jar
@@ -99,8 +99,10 @@ tools/typecheck/scripts/duel.sh             # the duel benchmark tables
 ### The honest limit that is left
 
 **Nothing has been run inside Minecraft.** The mod compiles against the real game and the jar is
-correctly packaged, but no one has loaded it, pressed `[`, watched the dashboard draw, or fought
-with it in a world. Everything below about behaviour is from the dependency-free models, not from
+correctly packaged - its UI classes are verified present inside the published artefact - but no one
+has loaded it, pressed `[`, watched the dashboard draw, or fought with it in a world. The panel's
+input logic is covered by 25 tests that run without a client (`tools/typecheck/scripts/selftest.sh`),
+which is as close as this can get to "the buttons work" without actually clicking them in game. Everything below about behaviour is from the dependency-free models, not from
 the game. If something looks wrong on screen, that is the untested part, and it is untested on
 purpose rather than quietly assumed to work.
 
