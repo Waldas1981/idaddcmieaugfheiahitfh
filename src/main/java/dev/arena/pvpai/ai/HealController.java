@@ -41,6 +41,7 @@ public final class HealController {
             // Even under pressure, a gapple in hand beats dying while running.
             return new HealDecision(true, item, "emergency heal", 1.0);
         }
+        // Blocking while eating is exactly the technique a player uses to heal under pressure.
         if (!safe && !self.blocking) {
             return new HealDecision(false, "", "too close to heal safely", 0.6);
         }

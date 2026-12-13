@@ -42,6 +42,9 @@ public final class Intent {
         return i;
     }
 
+    /** True when the AI asked to swing this tick (whether or not the meter was ready). */
+    public boolean attacking() { return attack; }
+
     /** True when the intent asks for any horizontal movement this tick. */
     public boolean moving() { return move != null && move.lengthSqr() > 1e-6; }
 

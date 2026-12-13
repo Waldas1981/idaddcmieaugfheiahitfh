@@ -35,6 +35,7 @@ public final class ActionExecutor {
     private boolean waitingForCooldown;
     private int cooldownWaitTicks;
     private long lastSwitch;
+    private int jumpTapTicks;
     private int targetEntityId = -1;
 
     /** The AI tells the executor which entity it intends to hit, so the attack is aimed. */
@@ -79,11 +80,30 @@ public final class ActionExecutor {
         press(Compat.Keys.left(), local.right() < 0);
         press(Compat.Keys.right(), local.right() > 0);
         press(Compat.Keys.sneak(), intent.sneak);
-        press(Compat.Keys.jump(), intent.jump);
+        // Jump is tapped, not held. Vanilla reads an explicit key press to apply the impulse; a key
+        // left down only keeps the player rising. Holding it made the crit logic look like it was
+        // firing while the body never left the ground.
+        if (intent.jump) {
+            tapJump();
+        } else {
+            jumpTapTicks = 0;
+            press(Compat.Keys.jump(), false);
+        }
         if (intent.sprint && !p.isSprinting()) {
             p.setSprinting(true);
         } else if (!intent.sprint && p.isSprinting()) {
             p.setSprinting(false);
+        }
+    }
+
+    /** Presses jump for two ticks then releases it, which is one clean vanilla jump. */
+    private void tapJump() {
+        if (jumpTapTicks <= 0) {
+            press(Compat.Keys.jump(), true);
+            jumpTapTicks = 2;
+        } else {
+            jumpTapTicks--;
+            if (jumpTapTicks == 0) press(Compat.Keys.jump(), false);
         }
     }
 
@@ -95,6 +115,7 @@ public final class ActionExecutor {
     public void releaseAll(Minecraft mc) {
         if (mc == null) return;
         releaseMovement(mc);
+        jumpTapTicks = 0;
         waitingForCooldown = false;
     }
 

@@ -150,7 +150,9 @@ public final class WorldObserver {
             s.name = Compat.shortName(item.getItem());
             s.heldItem = Compat.itemId(item.getItem());
         } else if (e instanceof LivingEntity living) {
-            s.kind = e instanceof Enemy || e instanceof Mob ? EntityKind.HOSTILE_MOB : EntityKind.OTHER;
+            // Only hostile monsters are targets. Treating every Mob as hostile made the AI
+            // willing to attack cows and villagers, which is both wrong and a rules problem.
+            s.kind = e instanceof Enemy ? EntityKind.HOSTILE_MOB : EntityKind.OTHER;
             s.name = living.getName().getString();
             s.heldItem = living.getMainHandItem().isEmpty() ? "" : Compat.itemId(living.getMainHandItem());
             s.jumping = !living.onGround() && living.getDeltaMovement().y > 0;

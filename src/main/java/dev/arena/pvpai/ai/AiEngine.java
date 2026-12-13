@@ -132,10 +132,14 @@ public final class AiEngine {
                 }
                 d.idea(swing.why());
                 d.confidence = swing.confidence();
+                // Recovery ticks are not idle ticks: put the shield up for the window in which the
+                // AI cannot swing, then take it down the moment the meter is full.
+                if (swing.guard()) d.intent.blocking = true;
                 if (swing.attack()) log.throttled("Swinging: " + swing.why());
             }
             case POKE -> {
                 RangedController.Shot shot = ranged.evaluate(world, config, candidate);
+                if (!shot.draw()) ranged.pauseDraw();
                 d.intent.useItem = shot.draw();
                 d.intent.releaseUse = shot.release();
                 if (shot.aimPoint() != null) {
@@ -193,9 +197,28 @@ public final class AiEngine {
                 }
             }
             case APPROACH -> {
-                // Closing distance is the action; nothing else to press.
+                // Closing distance is the action, but not blindly: a target that is already inside
+                // its own reach gets a free hit on the approach unless the shield is up - but only
+                // once the gap is small enough that the shield cannot stop the AI closing. Raising
+                // it at 3.8 blocks, where the opponent's reach ends, walked the AI into the fight at
+                // 35% speed and let a healing opponent kite it forever.
+                // Only once the target is inside our own swing range: raising a shield any earlier
+                // costs 65% of movement speed and turns the chase into a stalemate.
+                double gap = candidate == null ? Double.MAX_VALUE
+                        : candidate.distance - config.combat.attackReach;
+                if (candidate != null && config.combat.shieldUse && world.inventory.hasShield()
+                        && gap < -0.2 && threat.nearTerm() > 0.35) {
+                    d.intent.blocking = true;
+                    d.idea("shield up on the approach");
+                }
             }
             case REPOSITION -> {
+                if (candidate != null && config.combat.shieldUse && world.inventory.hasShield()
+                        && candidate.distance < config.combat.attackReach + 0.5
+                        && threat.nearTerm() > 0.35) {
+                    d.intent.blocking = true;
+                    d.idea("shield up while repositioning");
+                }
                 PlacementController.PlacementRequest p = placement.evaluate(world, config, candidate, sel.goal());
                 if (p != null) {
                     d.intent.placeAt = p.pos();

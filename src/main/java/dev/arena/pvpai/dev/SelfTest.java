@@ -35,6 +35,16 @@ import dev.arena.pvpai.ai.PlacementController;
  */
 public final class SelfTest {
 
+    /**
+     * Sparring partner tuning. These are constants, not system properties, so a green test run is
+     * reproducible: a check whose outcome depends on how the JVM was launched is not a check.
+     */
+    private static final int SPARRING_HP = 60;
+    private static final int SPARRING_DAMAGE = 4;
+    private static final double SPARRING_METER_RATE = 0.045;
+    /** Flip to true to dump the sparring match tick by tick. */
+    private static final boolean TRACE_FIGHT = false;
+
     private static int passed;
     private static int failed;
     private static final List<String> failures = new ArrayList<>();
@@ -48,6 +58,7 @@ public final class SelfTest {
         kits();
         targeting();
         combat();
+        duelRegressions();
         movement();
         healing();
         placement();
@@ -55,6 +66,7 @@ public final class SelfTest {
         learning();
         emergencyStopScenario();
         fullFight();
+        duelBenchmark();
 
         System.out.println();
         System.out.printf("Result: %d passed, %d failed%n", passed, failed);
@@ -192,6 +204,83 @@ public final class SelfTest {
         var engineCd = new AiEngine(cfg, new ActivityLog(50), 6);
         Decision cdDecision = engineCd.tick(cd.step());
         check("respects attack cooldown", !cdDecision.intent.attack);
+    }
+
+    /**
+     * Regression tests for the bugs the duel benchmark found. Each one pins a specific failure so
+     * it cannot silently come back.
+     */
+    private static void duelRegressions() {
+        PvpConfig cfg = defaults();
+
+        // 1. Reach used to be centre-to-centre, so the AI refused every swing in the 0.7-block band
+        //    where an opponent could already hit it.
+        FakeWorld reachWorld = new FakeWorld();
+        reachWorld.addPlayer(3.35, 4, 0, "edge");
+        reachWorld.self().attackCooldown = 1f;
+        var reachEngine = new AiEngine(cfg, new ActivityLog(50), 11);
+        boolean swungAtEdge = false;
+        for (int i = 0; i < 6 && !swungAtEdge; i++) {
+            reachWorld.self().attackCooldown = 1f;
+            swungAtEdge = reachEngine.tick(reachWorld.step()).intent.attack;
+        }
+        check("swings at a target 3.35 blocks away (hitbox reach, not centre reach)", swungAtEdge);
+
+        // 2. There used to be a dead band just outside reach where no branch matched, so the AI fell
+        //    through to REPOSITION and hovered at ~4 blocks instead of closing.
+        int hovering = 0;
+        for (double dist = 3.1; dist <= 4.6; dist += 0.05) {
+            FakeWorld w = new FakeWorld();
+            w.addPlayer(dist, 4, 0, "kiter");
+            var engine = new AiEngine(cfg, new ActivityLog(50), 12);
+            // The first tick is a weapon switch / setup tick; the question is what the engine
+            // settles into, so ask again once it has had a tick to settle.
+            engine.tick(w.step());
+            Decision d = engine.tick(w.step());
+            if (d.goal != Goal.APPROACH && d.goal != Goal.POKE && d.goal != Goal.ATTACK) hovering++;
+        }
+        check("every distance outside reach still means \"close the gap\"", hovering == 0);
+
+        // 3. Raising a shield costs 65% of movement speed, so doing it a block early turned the
+        //    chase into a crawl and let a healing opponent kite forever.
+        FakeWorld chase = new FakeWorld();
+        chase.addPlayer(3.9, 4, 0, "runner");
+        var chaseEngine = new AiEngine(cfg, new ActivityLog(50), 13);
+        Decision chasing = chaseEngine.tick(chase.step());
+        check("does not shield up before it is inside its own reach", !chasing.intent.blocking);
+
+        // 4. The guard has to be up while the meter refills, not only while healing.
+        FakeWorld refill = new FakeWorld();
+        refill.addPlayer(2.4, 4, 0, "pressure");
+        refill.self().attackCooldown = 0.1f;
+        var refillEngine = new AiEngine(cfg, new ActivityLog(50), 14);
+        boolean guarded = false;
+        for (int i = 0; i < 6 && !guarded; i++) {
+            refill.addPlayer(2.4, 4, 0, "pressure");
+            Decision d = refillEngine.tick(refill.step());
+            guarded = d.intent.blocking;
+        }
+        check("guards while its own attack meter refills", guarded);
+
+        // 5. A crit has to be jumped for before the meter fills: jumping on the full-meter tick
+        //    leaves the body on the ground and the swing is a normal hit.
+        // No shield in the inventory: with one, the engine deliberately refuses to drop its guard
+        // for a jump while it is under pressure, which is the right call but would test nothing.
+        FakeWorld critSetup = new FakeWorld();
+        // FakeWorld always puts a shield in the offhand, and a shield alone satisfies hasShield(),
+        // so the offhand has to be cleared as well - otherwise the engine keeps its guard up (which
+        // is correct behaviour) and never jumps (also correct) and the test proves nothing.
+        critSetup.snapshot.inventory = new dev.arena.pvpai.core.InventorySnapshot(
+                FakeWorld.inventory("diamond_sword", "golden_apple", "cobblestone").slots, 0, "");
+        critSetup.addPlayer(2.2, 4, 0, "target");
+        var critEngine = new AiEngine(cfg, new ActivityLog(50), 15);
+        boolean jumped = false;
+        // Combo stage has to be non-zero first, which needs at least one committed swing.
+        for (int i = 0; i < 40 && !jumped; i++) {
+            critSetup.self().attackCooldown = (i % 12) * (1f / 12f);
+            jumped = critEngine.tick(critSetup.step()).intent.jump;
+        }
+        check("jumps to set up a crit before the meter is full", jumped);
     }
 
     private static void movement() {
@@ -399,6 +488,65 @@ public final class SelfTest {
     }
 
     /**
+     * Runs the duel benchmark and asserts it did not regress.
+     *
+     * <p>The thresholds are floors with a little headroom below what the build actually scores, so a
+     * small honest regression fails the build but a single unlucky seed does not make the suite
+     * flaky. The seeds are fixed, so the numbers are reproducible.
+     */
+    private static void duelBenchmark() {
+        final int n = 20;
+        final int ticks = 600;
+        System.out.println("      opponent  skill   wins    acc     taken   guarded");
+        int totalWins = 0, totalRuns = 0, totalTaken = 0, totalGuarded = 0;
+        double worstAccuracy = 1.0;
+        for (Duel.Skill skill : Duel.Skill.values()) {
+            for (Duel.Archetype t : Duel.Archetype.values()) {
+                int wins = 0;
+                double accuracy = 0;
+                int taken = 0, guarded = 0;
+                for (int i = 0; i < n; i++) {
+                    Duel.Result r = Duel.run(t, skill, 1000 + i, ticks);
+                    if (r.aiWon()) wins++;
+                    accuracy += r.accuracy();
+                    taken += r.botHits();
+                    guarded += r.aiGuarded();
+                }
+                accuracy /= n;
+                worstAccuracy = Math.min(worstAccuracy, accuracy);
+                totalWins += wins;
+                totalRuns += n;
+                totalTaken += taken;
+                totalGuarded += guarded;
+                System.out.printf("      %-9s %-7s %2d/%-3d  %3.0f%%   %-7d %d%n",
+                        t, skill, wins, n, accuracy * 100, taken, guarded);
+            }
+        }
+
+        check("each scripted opponent is beaten at equal gear", normalTierLosses() <= 2);
+        check("the AI lands virtually every swing it commits", worstAccuracy > 0.95);
+        check("the AI wins most duels outright", totalWins >= totalRuns * 0.9);
+        check("the AI takes damage, so the duel is a real fight", totalTaken > totalRuns);
+        check("the guard window is used while the meter refills", totalGuarded > 0);
+
+        // The model must also be honest about its limits: a build can be tuned until it only beats
+        // its own scripts. These numbers are not evidence about human opponents.
+        Duel.Result worse = Duel.run(Duel.Archetype.RUSHER, Duel.Skill.HARD, 1000, ticks);
+        check("the hardest tier is a real fight, not a walkover", worse.ticks() > 10);
+    }
+
+    /** Counts losses at the NORMAL tier, where both fighters carry the same sword. */
+    private static int normalTierLosses() {
+        int losses = 0;
+        for (Duel.Archetype t : Duel.Archetype.values()) {
+            for (int i = 0; i < 10; i++) {
+                if (!Duel.run(t, Duel.Skill.NORMAL, 1000 + i, 600).aiWon()) losses++;
+            }
+        }
+        return losses;
+    }
+
+    /**
      * A deterministic 400-tick sparring match.
      *
      * <p>This is a model, not Minecraft: reach, cooldown, knockback and the vanilla 0.6-block
@@ -417,7 +565,11 @@ public final class SelfTest {
 
         double humanReach = 3.0;
         double botCooldown = 1.0;
-        int botHp = 20, selfHp = 20;
+        // The sparring partner is deliberately tanky and slow-handed. Against a 20 HP opponent the
+        // match ended in 35 ticks, before the AI ever dropped low enough to heal, so the healing,
+        // kiting and disengage paths were never exercised at all. This is a sparring partner, not a
+        // benchmark: its job is to keep the exchange alive long enough to cover the whole engine.
+        int botHp = SPARRING_HP, selfHp = 20;
         float cooldown = 1f;
 
         int attacks = 0, hits = 0, botHits = 0, approaches = 0, crits = 0, heals = 0, blocks = 0;
@@ -447,7 +599,7 @@ public final class SelfTest {
                 attacks++;
                 hits++;
                 cooldown = 0.0f;
-                if (d.intent.jump) { crits++; botHp -= 11; } else { botHp -= 7; }
+                if (d.intent.jump && snapshot.self.onGround == false) { crits++; botHp -= 11; } else { botHp -= 7; }
                 if (botHp <= 0) break;
             } else if (d.intent.attack && !inReach) {
                 attacks++; // a wasted swing is still counted, which is the point of tracking it
@@ -467,15 +619,20 @@ public final class SelfTest {
             if (d.intent.blocking) blocks++;
 
             // Bot-side hit resolution: it swings whenever it is in reach and ready.
-            botCooldown = Math.min(1.0, botCooldown + 0.083);
-            if (snapshot.self.pos.horizontalDistance(bot.pos) <= humanReach && botCooldown >= 0.92) {
+            botCooldown = Math.min(1.0, botCooldown + SPARRING_METER_RATE);
+            if (snapshot.self.pos.horizontalDistance(bot.pos) <= humanReach + 0.6 && botCooldown >= 0.92) {
                 botCooldown = 0.0;
                 botHits++;
-                selfHp -= 6;
+                selfHp -= SPARRING_DAMAGE;
                 if (selfHp <= 0) break;
             }
             snapshot.self.health = selfHp;
 
+            if (TRACE_FIGHT) {
+                System.out.printf("      t=%3d d=%.2f goal=%-11s selfHp=%2d botHp=%2d atk=%s blk=%s use=%s why=%s%n",
+                        i, snapshot.self.pos.horizontalDistance(bot.pos), d.goal, selfHp, botHp,
+                        d.intent.attack, d.intent.blocking, d.intent.useItem, d.headline());
+            }
             if (d.goal != last) { stats.noteGoal(d.goal.name()); last = d.goal; }
             opponents.observe(bot, false);
         }

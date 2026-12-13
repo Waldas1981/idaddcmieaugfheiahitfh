@@ -41,11 +41,18 @@ public final class ThreatAssessor {
                 threat = e;
             }
 
-            // A player inside reach whose swing is off cooldown is a next-second threat.
-            if (e.distance < 4.0 && !e.blocking) {
+            // A player inside reach whose swing is off cooldown is a next-second threat. A blocking
+            // opponent is not harmless: it drops the shield to swing, and that is exactly the tick
+            // the AI used to be standing in it unguarded. Discounted, never skipped.
+            if (e.distance < 4.0) {
                 double wind = 0.55 + Math.max(0, (4.0 - e.distance) / 4.0) * 0.35;
                 if (e.sprinting) wind += 0.08;
                 if (e.jumping) wind += 0.05;
+                // An airborne opponent that is closing is setting up a falling crit, which hits for
+                // half again as much. It has to read as more dangerous than one standing still,
+                // otherwise the AI trades a shield for a jump and loses the exchange outright.
+                if (!e.onGround && e.distance < 4.5) wind += 0.15;
+                if (e.blocking) wind *= 0.8;
                 nearTerm = Math.max(nearTerm, wind);
                 dmgWindows++;
             }

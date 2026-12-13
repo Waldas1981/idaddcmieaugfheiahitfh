@@ -90,6 +90,10 @@ public final class MovementPlanner {
                 } else if (distance > preferred + 0.4) {
                     dir = toTarget.add(lateral.scale(0.45));
                     why = "moving into reach";
+                    // A target that is backing away is only catchable at a full sprint; walking
+                    // after a kiter keeps the AI permanently 0.2 blocks short of its own reach.
+                    boolean retreating = target.velocity.horizontalNormalized().dot(toTarget.scale(-1)) > 0.35;
+                    if (retreating && distance < cfg.combat.attackReach + 2.5) sprint = true;
                 } else if (distance < preferred - 0.7) {
                     dir = toTarget.scale(-0.6).add(lateral);
                     why = "backing out of body block";
@@ -100,10 +104,18 @@ public final class MovementPlanner {
                 sprint = m.sprint && distance > preferred + 1.2;
             }
             case DEFEND -> {
-                // Keep the shield facing the threat and sidestep rather than backing straight up.
-                dir = lateral.scale(0.8).add(toTarget.scale(-0.4));
-                sprint = false;
-                why = "sliding out of the attack line";
+                // Defending has two shapes. Out of reach, it means hold the line with the shield up
+                // and re-engage the moment the opponent's guard drops (a turtling opponent is only
+                // vulnerable when it swings). Inside reach, it means slide out of the attack line.
+                if (distance > preferred + 0.8) {
+                    dir = toTarget.scale(0.35).add(lateral.scale(0.5));
+                    sprint = false;
+                    why = "holding guard, waiting out the shield";
+                } else {
+                    dir = lateral.scale(0.8).add(toTarget.scale(-0.4));
+                    sprint = false;
+                    why = "sliding out of the attack line";
+                }
             }
             case RETREAT -> {
                 dir = fleePath(w, cfg, target);

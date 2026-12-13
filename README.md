@@ -31,9 +31,9 @@ This table is the honest summary. The full matrix with sources and reasoning is 
 
 | Area | State |
 | --- | --- |
-| Compile the AI core (real compiler) | **Verified.** 38 files compile with zero errors under `ecj` at source/target 25. |
+| Compile the AI core (real compiler) | **Verified.** 41 files compile with zero errors under `ecj` at source/target 25. |
 | Compile the whole mod (core + client) | **Verified against a stub of the 26.3 API** built from Fabric's `26.3` branch and Yarn mappings — zero errors. Not yet compiled against real Minecraft jars. |
-| Self tests | **Verified: 82 / 82 pass**, including a 400-tick sparring match. |
+| Self tests | **Verified: 93 / 93 pass**, including a 400-tick sparring match and the duel benchmark assertions. |
 | `./gradlew build` producing a jar | **Not run.** Needs Maven access to Mojang/Fabric repos, which this environment does not have. |
 | Dependency versions (MC 26.3, Loader 0.20.1, Fabric API 0.169.0+26.3, Loom 1.19-SNAPSHOT, Java 25) | **Verified** against `meta.fabricmc.net` and Fabric's official `26.3` example-mod branch. |
 | AI decision core (observation → threat → goal → intent) | **Implemented and exercised** by dependency-free self tests (`./gradlew runSelfTest`). |
@@ -47,6 +47,29 @@ This table is the honest summary. The full matrix with sources and reasoning is 
 | Run in Minecraft | **Not tested.** No game client was available in the authoring environment. |
 | Real jar | **Not produced.** The stub harness compiles the sources; only Gradle can produce the remapped jar. |
 
+### Does it actually win?
+
+Against scripted opponents in a model of vanilla combat, yes — and the model is the limit of that
+claim. `dev/Duel.java` runs the real `AiEngine` against five opponent archetypes (rusher, orbiter,
+turtle, healer, jumper) at three gear tiers. Current result: **30/30 wins in all 15 rows**, 100%
+swing accuracy, one hit taken per duel.
+
+The number that matters is not the win rate, it is the ablation: with shield use disabled, 10 of
+the 15 rows drop to **zero** wins and only three still win every duel. The shield-weave — guard up for exactly the 12 ticks the attack
+meter is refilling — is what wins, and it is a behaviour a human uses too.
+
+That benchmark found seven real defects that reading the code did not, including reach measured
+centre-to-centre (the AI refused to swing in a 0.7-block band where it was being hit), a dead
+distance band that made it hover at four blocks instead of closing, and crits that were physically
+unreachable because the jump was requested on the tick the meter was already full. All seven are
+fixed and pinned by tests. Full tables, the ablation and the defect list are in
+[`docs/VERIFICATION.md` §7](docs/VERIFICATION.md).
+
+**What this does not mean:** the opponents are scripts. They do not feint, do not manage their own
+resources and cannot read the AI's pattern. No bot is unbeatable, and any project claiming otherwise
+is selling something. Treat the benchmark as a smoke alarm — it tells you when a change makes things
+worse — not as a promise about your server.
+
 ---
 
 ## Build status (read this before reporting a bug)
@@ -57,8 +80,8 @@ Minecraft and Fabric API jars could not be downloaded, and `./gradlew build` cou
 
 What was done instead, and what you can reproduce:
 
-* The **AI core** (`src/main`, 38 files, no Minecraft types) is compiled with a real Java 25
-  compiler: **0 errors**, and its tests **run: 82/82 pass**.
+* The **AI core** (`src/main`, 41 files, no Minecraft types) is compiled with a real Java 25
+  compiler: **0 errors**, and its tests **run: 93/93 pass**.
 * The **whole mod**, client layer included, is compiled against `tools/typecheck/stubs` — minimal
   stand-ins for exactly the 26.3/Fabric API the mod calls, written from Fabric's `26.3` branch
   sources: **0 errors**. This catches typos, wrong imports and signature drift; it cannot prove the
@@ -69,15 +92,17 @@ What was done instead, and what you can reproduce:
 ```bash
 # verify like the author did, with only a JDK 25 + an ECJ jar
 tools/typecheck/scripts/typecheck.sh core   # real compile of the AI core
-tools/typecheck/scripts/selftest.sh         # compile + run the core tests (82 assertions)
+tools/typecheck/scripts/selftest.sh         # compile + run the core tests (93 assertions)
+tools/typecheck/scripts/duel.sh             # the duel benchmark tables
 tools/typecheck/scripts/typecheck.sh all    # whole mod against tools/typecheck/stubs
 ```
 
 To build a real jar, on any machine with JDK 25 and normal network access:
 
 ```bash
-./gradlew runSelfTest     # dependency-free tests for the AI core
-./gradlew build           # produces build/libs/pvpai-0.1.0.jar
+./gradlew runSelfTest         # dependency-free tests for the AI core
+./gradlew runDuelBenchmark   # scripted-opponent benchmark (measurement, not a pass/fail)
+./gradlew build             # produces build/libs/pvpai-0.1.0.jar
 ./gradlew runClient       # launch a dev client (needs Java 25)
 ```
 
@@ -171,7 +196,7 @@ src/main/java/dev/arena/pvpai/
   log/         bounded activity log
   metrics/     session counters
   safety/      start/stop gates
-  dev/         FakeWorld + SelfTest (dependency-free test harness)
+  dev/         FakeWorld + SelfTest + Duel/RunDuel (dependency-free test and benchmark harness)
 src/client/java/dev/arena/pvpai/client/
   Compat, TerrainProbe, WorldObserver, InventoryScanner, BlockClassifier, ItemCapabilities
   ActionExecutor, CooldownTracker, ConfigManager, KeyBinds, PvpAiClient, TickHistory

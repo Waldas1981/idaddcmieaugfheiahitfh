@@ -70,7 +70,12 @@ public final class GoalSelector {
         if (!candidate.lineOfSight && cfg.targeting.requireLineOfSight) {
             return new Selection(Goal.APPROACH, candidate, "target behind cover", 0.5);
         }
-        if (dist > reach + 1.2) {
+        // Anything outside reach closes, full stop. There used to be a dead band between
+        // "reach + 0.3" and "reach + 1.2" where no branch matched: the AI fell through to
+        // REPOSITION, which does not move towards the target, so it hovered at ~4 blocks and
+        // flipped APPROACH/REPOSITION every tick without ever closing. A target that heals or kites
+        // could then stand off and win. The distance bands are now contiguous by construction.
+        if (dist > reach + 0.25) {
             if (cfg.combat.rangedEnabled && cfg.activeKit().ranged
                     && dist > cfg.combat.rangedMinDistance && dist < cfg.combat.rangedMaxDistance
                     && hasRanged(w)) {
@@ -81,12 +86,28 @@ public final class GoalSelector {
         if (candidate.blocking && cfg.combat.shieldBreakWithAxe && w.inventory.has("axe")) {
             return new Selection(Goal.EXPLOIT, candidate, "shield is up, breaking it", 0.8);
         }
-        if (dist <= reach + 0.3) {
-            return new Selection(Goal.ATTACK, candidate, "in reach", 0.75);
+        if (candidate.blocking && !w.inventory.has("axe")) {
+            // Swinging into a raised shield is a free hit for the opponent. Reset instead: put our
+            // own shield up, top up health, and re-engage when their guard drops.
+            if (w.inventory.hasHealing() && self.health < cfg.healing.healAtHealth) {
+                return new Selection(Goal.HEAL, candidate, "shielded opponent: heal while we wait", 0.7);
+            }
+            return new Selection(Goal.DEFEND, candidate, "shielded opponent: hold guard, do not feed it", 0.6);
         }
+        return new Selection(Goal.ATTACK, candidate, "in reach", 0.75);
 
-        // 5. Position and 6. loot.
-        if (cfg.looting.enabled && self.health > cfg.looting.minHealthToLoot && threat.nearTerm() < 0.4) {
+    }
+
+    /**
+     * Looting only ever happens instead of repositioning, never instead of fighting: the caller
+     * decides whether there is time to spare. Kept separate so the fight branches stay distance
+     * complete - every distance has a branch, which is the property a test asserts.
+     */
+    public Selection lootOrReposition(WorldSnapshot w, PvpConfig cfg, EntityState candidate,
+                                      ThreatAssessor.Assessment threat) {
+        SelfState self = w.self;
+        if (candidate != null && cfg.looting.enabled
+                && self.health > cfg.looting.minHealthToLoot && threat.nearTerm() < 0.4) {
             EntityState item = w.nearest(EntityKind.ITEM, cfg.looting.maxPickupDistance);
             // Only divert for loot that is roughly on the way: a detour away from the fight is a
             // position loss, not a gain. The dot product keeps the check honest.
@@ -108,8 +129,14 @@ public final class GoalSelector {
         return toTarget.dot(toItem) > 0;
     }
 
+    /**
+     * A ranged weapon is only usable with ammo. Claiming "ranged pressure" while holding a bow and
+     * no arrows produced a POKE goal the executor could never satisfy.
+     */
     private boolean hasRanged(WorldSnapshot w) {
-        return w.inventory.has("bow") || w.inventory.has("crossbow") || w.inventory.has("trident");
+        boolean launcher = w.inventory.has("bow") || w.inventory.has("crossbow");
+        if (launcher && w.inventory.count("arrow") <= 0) return false;
+        return launcher || w.inventory.has("trident");
     }
 
     public void reset() { fightingTicks = 0; }

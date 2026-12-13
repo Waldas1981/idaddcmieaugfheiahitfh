@@ -38,7 +38,11 @@ public final class RangedController {
             return new Shot(false, false, aim, "no clear shot", 0.2);
         }
         drawTicks += 1;
-        boolean charged = drawTicks >= (int) (cfg.combat.rangedPullTimeSeconds * 20);
+        // A crossbow is loaded, not drawn: it fires the moment it is charged, and its charge time
+        // is shorter than a bow's. Vanilla: ~25 ticks to load, then instant release.
+        int required = weapon.equals("crossbow") ? 25
+                : (int) (cfg.combat.rangedPullTimeSeconds * 20);
+        boolean charged = drawTicks >= required;
         if (charged && target.distance > cfg.combat.rangedMinDistance) {
             drawTicks = 0;
             return new Shot(true, true, aim, "releasing charged shot", 0.7);
@@ -46,5 +50,14 @@ public final class RangedController {
         return new Shot(true, false, aim, "drawing", 0.6);
     }
 
+    /**
+     * Called when the AI looked away for a reason other than releasing. Dropping the draw here means
+     * a bow that was 90% charged would start over every time the target broke line of sight, which
+     * in practice meant the bow was never fired at all.
+     */
+    public void pauseDraw() { drawTicks = Math.max(0, drawTicks - 1); }
+
     public void reset() { drawTicks = 0; }
+
+    public int drawTicks() { return drawTicks; }
 }

@@ -31,8 +31,14 @@ public final class LootController {
             for (String keyword : cfg.looting.interestedKeywords) {
                 if (name.contains(keyword.toLowerCase())) { score += 6.0; break; }
             }
-            if (name.contains("totem")) score += 20;
-            if (name.contains("golden_apple")) score += 8;
+            // Gear first: a dropped weapon or armour piece is usually the reason to walk over at
+            // all, and it beats food because it changes every later exchange.
+            if (name.contains("totem")) score += 24;
+            if (name.contains("netherite")) score += 22;
+            else if (name.contains("diamond")) score += 18;
+            else if (name.contains("iron") || name.contains("_helmet") || name.contains("_chestplate")
+                    || name.contains("_leggings") || name.contains("_boots")) score += 12;
+            if (name.contains("golden_apple") || name.contains("enchanted_golden_apple")) score += 10;
             out.add(new LootTarget(e, score, "pick up " + e.name));
         }
         out.sort(Comparator.comparingDouble(LootTarget::score).reversed());

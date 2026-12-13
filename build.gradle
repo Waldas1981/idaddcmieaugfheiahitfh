@@ -65,6 +65,16 @@ tasks.register('runSelfTest', JavaExec) {
 	mainClass = 'dev.arena.pvpai.dev.SelfTest'
 }
 
+// The duel benchmark: a measurement, not an assertion. See docs/VERIFICATION.md section 7.
+// Usage: ./gradlew runDuelBenchmark -Pduels=30 -Pticks=600
+tasks.register('runDuelBenchmark', JavaExec) {
+	group = 'verification'
+	description = 'Runs the fixed-seed duel benchmark against five scripted opponents.'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = 'dev.arena.pvpai.dev.RunDuel'
+	args = [project.findProperty('duels') ?: '30', project.findProperty('ticks') ?: '600']
+}
+
 publishing {
 	publications {
 		create("mavenJava", MavenPublication) {

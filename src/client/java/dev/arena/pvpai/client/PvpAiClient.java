@@ -121,6 +121,13 @@ public final class PvpAiClient implements ClientModInitializer {
             return;
         }
 
+        // Paused is armed-but-idle: no observation, no decision, and crucially no input.
+        if (safety.isPaused()) {
+            executor.releaseAll(mc);
+            if (lastWorld != null) lastWorld.tickIndex++;
+            return;
+        }
+
         if (!isRunning()) {
             if (lastWorld != null) lastWorld.tickIndex++;
             return;
@@ -129,7 +136,15 @@ public final class PvpAiClient implements ClientModInitializer {
         // ---- observe -------------------------------------------------------------------
         CooldownTracker.tick((int) (tick % Integer.MAX_VALUE),
                 Compat.itemId(mc.player.getMainHandItem()));
-        WorldSnapshot world = observer.read();
+        WorldSnapshot world;
+        try {
+            world = observer.read();
+        } catch (Throwable t) {
+            // A broken observer means the AI is blind. Acting while blind is worse than stopping.
+            LOGGER.error("Observation failed", t);
+            emergencyStop("Internal error while reading the world");
+            return;
+        }
         lastWorld = world;
         stats.ticks++;
         float dmgTaken = Math.max(0, healthAtLastTick - world.self.health);
@@ -153,7 +168,16 @@ public final class PvpAiClient implements ClientModInitializer {
 
         // ---- act -----------------------------------------------------------------------
         Intent wanted = d.intent;
-        var applied = sequencer.push(wanted, tick);
+        // `var` cannot be used for a deferred assignment, and a raw `final var` here silently
+        // degraded to Object, which then broke every applied.intent() call below.
+        final InputSequencer.Applied applied;
+        try {
+            applied = sequencer.push(wanted, tick);
+        } catch (Throwable t) {
+            LOGGER.error("Input sequencing failed", t);
+            emergencyStop("Internal error while applying input");
+            return;
+        }
         if (applied.intent().attack) {
             // Our own sample of the vanilla cooldown says how long the next swing must wait.
             float cd = world.self.attackCooldown;
