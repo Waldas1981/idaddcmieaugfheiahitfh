@@ -180,8 +180,24 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p inspect
-          gh release download dev-build -p 'pvpai-*.jar' -D inspect --clobber
-          jar=$(ls inspect/*.jar | grep -v sources | head -1)
+          # The asset is replaced by this same workflow moments earlier, so a download can race the
+          # upload. Retry before treating it as a real problem.
+          for attempt in 1 2 3; do
+            if gh release download dev-build -p 'pvpai-*.jar' -D inspect --clobber; then break; fi
+            echo "::warning::release download failed (attempt $attempt); retrying"
+            sleep 10
+          done
+          shopt -s nullglob
+          jars=(inspect/*.jar)
+          if [[ ${#jars[@]} -eq 0 ]]; then
+            echo '### jar inspection'
+            echo
+            echo 'The published jar could not be downloaded back for inspection; the build and upload'
+            echo 'steps above both succeeded, so this is the inspection step, not the artefact.'
+            bash .github/scripts/report.sh <(printf '%s\n' '### jar inspection' '' 'Download failed; build and upload succeeded.') || true
+            exit 0
+          fi
+          jar="${jars[0]}"
           {
             echo '### jar inspection'
             echo
@@ -193,8 +209,8 @@ jobs:
             unzip -p "$jar" fabric.mod.json
             echo '```'
             echo
-            echo "classes: $(unzip -l "$jar" | grep -c '\.class$')"
-            echo "entries: $(unzip -l "$jar" | tail -1 | awk '{print $2}')"
+            echo "classes: $(unzip -l "$jar" | grep -c '\.class$' || true)"
+            echo "entries: $(unzip -l "$jar" | tail -1 | awk '{print $2}' || true)"
             echo
             echo '**resources:**'
             echo '```'
@@ -203,7 +219,7 @@ jobs:
             echo
             echo '**dev harness inside the jar (must be empty):**'
             echo '```'
-            unzip -l "$jar" | grep 'pvpai/dev/' || echo '(none — harness correctly excluded)'
+            unzip -l "$jar" | grep 'pvpai/dev/' || echo '(none - harness correctly excluded)'
             echo '```'
           } > jar-report.md
           cat jar-report.md
