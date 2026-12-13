@@ -41,7 +41,7 @@ public final class ScreenRegistry {
      */
     private static void open(boolean settings) {
         if (surface != null && surface.isSettings() != settings) {
-            surface.switchTo(settings);
+            if (settings) surface.showSettings(); else surface.showDashboard();
             return;
         }
         if (surface != null) return;
@@ -53,7 +53,7 @@ public final class ScreenRegistry {
 
     /** Re-lays-out the open panel in place, used when a tab changes. */
     public static void refresh() {
-        if (surface != null) surface.rebuild();
+        if (surface != null) surface.rebuildNow();
     }
 
     public static void close() {

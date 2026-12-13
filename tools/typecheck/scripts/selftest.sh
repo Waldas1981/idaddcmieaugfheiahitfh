@@ -16,8 +16,3 @@ out="$(mktemp -d)"; list="$out/src.txt"
 find "$root/src/main/java" -name '*.java' > "$list"
 "$java_bin" -jar "$ecj" -source 25 -target 25 -nowarn -d "$out/classes" @"$list"
 "$java_bin" -cp "$out/classes" dev.arena.pvpai.dev.SelfTest
-
-# The panel's input path: hit-testing, press/release, slider drag and wheel. Plain Java, no client.
-echo
-echo "== panel input =="
-"$java_bin" -cp "$out/classes" dev.arena.pvpai.dev.UiTest

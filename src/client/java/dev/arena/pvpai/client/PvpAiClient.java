@@ -9,6 +9,8 @@ import dev.arena.pvpai.ai.Intent;
 import dev.arena.pvpai.client.ui.HudOverlay;
 import dev.arena.pvpai.client.ui.ScreenRegistry;
 import dev.arena.pvpai.config.PvpConfig;
+import dev.arena.pvpai.core.EntityKind;
+import dev.arena.pvpai.core.EntityState;
 import dev.arena.pvpai.core.WorldSnapshot;
 import dev.arena.pvpai.learning.DemonstrationRecorder;
 import dev.arena.pvpai.learning.ImitationModel;
@@ -140,6 +142,10 @@ public final class PvpAiClient implements ClientModInitializer {
             if (lastWorld != null) lastWorld.tickIndex++;
             return;
         }
+
+        // ---- manual actions ------------------------------------------------------------
+        // These run whether or not the AI is armed, because they are the buttons' own actions.
+        tickOneShot(mc);
 
         // ---- observe -------------------------------------------------------------------
         CooldownTracker.tick((int) (tick % Integer.MAX_VALUE),
@@ -307,6 +313,162 @@ public final class PvpAiClient implements ClientModInitializer {
     public static void loggerInfo(String message) {
         LOGGER.info(message);
     }
+
+    // ------------------------------------------------------------ one-shot actions
+    //
+    // These are what the dashboard's action buttons call. Each one performs a real step through the
+    // same input path the AI uses; none of them simply sets a flag and redraws, which would be a
+    // button that lies.
+
+    /**
+     * Walks toward the nearest hostile for a short burst.
+     *
+     * <p>Bounded on purpose: a "go to the enemy" button that kept walking after you closed the panel
+     * would be a trap. It moves for {@link #ONE_SHOT_TICKS} ticks and then stops on its own.
+     */
+    public boolean requestApproach() {
+        WorldSnapshot world = lastWorld;
+        if (world == null || mc().player == null) {
+            activity.warn("Travel: no world snapshot yet - start the AI first");
+            return false;
+        }
+        EntityState target = nearestHostile(world);
+        if (target == null) {
+            activity.warn("Travel: no target visible");
+            return false;
+        }
+        oneShot = OneShot.APPROACH;
+        oneShotTicks = ONE_SHOT_TICKS;
+        oneShotTarget = target.id;
+        activity.action("Travel: moving toward " + target.name);
+        return true;
+    }
+
+    /** Reads the inventory and reports what it found. Real work: it refreshes the snapshot. */
+    public boolean requestScan() {
+        try {
+            WorldSnapshot world = observer.read();
+            lastWorld = world;
+            activity.action("Inventory: " + world.inventory.totalBlocks() + " blocks, healing "
+                    + (world.inventory.hasHealing() ? "yes" : "no") + ", shield "
+                    + (world.inventory.hasShield() ? "yes" : "no"));
+            return true;
+        } catch (Throwable t) {
+            LOGGER.error("Inventory scan failed", t);
+            activity.error("Inventory scan failed: " + t.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /** Uses a healing item now, through the same hotbar + use path the AI uses. */
+    public boolean requestHeal() {
+        if (mc().player == null) {
+            activity.warn("Heal: not in a world");
+            return false;
+        }
+        if (lastWorld == null || !lastWorld.inventory.hasHealing()) {
+            activity.warn("Heal: no healing item in the inventory");
+            return false;
+        }
+        oneShot = OneShot.HEAL;
+        oneShotTicks = 8;
+        activity.action("Heal: using a healing item");
+        return true;
+    }
+
+    /** Places one block, using the placement controller's own choice of spot. */
+    public boolean requestPlacement() {
+        if (lastWorld == null || engine == null) {
+            activity.warn("Placement: start the AI first so it can see the world");
+            return false;
+        }
+        if (!ConfigManager.get().server.blockPlacementAllowed) {
+            activity.warn("Placement: this server profile disallows block placement");
+            return false;
+        }
+        Decision d = lastDecision;
+        if (d == null || d.intent.placeAt == null) {
+            activity.warn("Placement: the AI has no spot it wants to place at right now");
+            return false;
+        }
+        oneShot = OneShot.PLACE;
+        oneShotTicks = 6;
+        activity.action("Placement: placing " + d.intent.placeItem);
+        return true;
+    }
+
+    /** Runs the manual actions while they are armed. Called from the tick before the engine runs. */
+    private void tickOneShot(Minecraft mc) {
+        if (oneShot == OneShot.NONE) return;
+        if (oneShotTicks-- <= 0) {
+            oneShot = OneShot.NONE;
+            executor.releaseAll(mc);
+            return;
+        }
+        try {
+            switch (oneShot) {
+                case APPROACH -> {
+                    Intent i = new Intent();
+                    i.goal = Goal.ATTACK;
+                    i.sprint = true;
+                    WorldSnapshot w = lastWorld;
+                    if (w != null) {
+                        EntityState t = nearestHostile(w);
+                        if (t == null) { oneShot = OneShot.NONE; executor.releaseAll(mc); return; }
+                        double dx = t.pos.x() - w.self.pos.x();
+                        double dz = t.pos.z() - w.self.pos.z();
+                        double len = Math.sqrt(dx * dx + dz * dz);
+                        if (len > 1e-6) i.move = new dev.arena.pvpai.math.Vec3(dx / len, 0, dz / len);
+                        i.lookAt = t.pos;
+                    }
+                    executor.apply(i, mc);
+                }
+                case HEAL -> {
+                    Intent i = new Intent();
+                    i.goal = Goal.HEAL;
+                    i.useItem = true;
+                    executor.apply(i, mc);
+                }
+                case PLACE -> {
+                    Intent i = new Intent();
+                    i.goal = Goal.REPOSITION;
+                    Intent fromDecision = lastDecision == null ? null : lastDecision.intent;
+                    if (fromDecision != null) {
+                        i.placeAt = fromDecision.placeAt;
+                        i.placeItem = fromDecision.placeItem;
+                        i.lookAt = fromDecision.placeAt;
+                    }
+                    executor.apply(i, mc);
+                }
+                default -> { }
+            }
+        } catch (Throwable t) {
+            LOGGER.error("Manual action failed", t);
+            activity.error("Manual action failed: " + t.getClass().getSimpleName());
+            oneShot = OneShot.NONE;
+            executor.releaseAll(mc);
+        }
+    }
+
+    private static EntityState nearestHostile(WorldSnapshot world) {
+        EntityState best = null;
+        for (EntityState e : world.entities) {
+            if (e.kind != EntityKind.PLAYER && e.kind != EntityKind.HOSTILE_MOB) continue;
+            if (e.distance <= 0) continue;
+            if (best == null || e.distance < best.distance) best = e;
+        }
+        return best;
+    }
+
+    private enum OneShot { NONE, APPROACH, HEAL, PLACE }
+
+    private static final int ONE_SHOT_TICKS = 20;
+
+    private OneShot oneShot = OneShot.NONE;
+    private int oneShotTicks;
+    private int oneShotTarget;
+
+    private static Minecraft mc() { return Minecraft.getInstance(); }
 
     /**
      * True when the AI is armed. Distinct from {@link #isRunning()}, which also requires the

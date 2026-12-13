@@ -18,7 +18,7 @@ public abstract class Screen {
     protected Screen(Component title) { this.title = title; }
     protected void init() {}
     protected void clearWidgets() {}
-    protected <T> T addRenderableWidget(T widget) { return widget; }
+    protected <T extends net.minecraft.client.gui.components.Renderable> T addRenderableWidget(T widget) { return widget; }
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {}
     public void tick() {}
     public void added() {}

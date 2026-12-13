@@ -1,195 +1,191 @@
 package dev.arena.pvpai.client.ui;
 
+import dev.arena.pvpai.ai.Decision;
+import dev.arena.pvpai.client.ConfigManager;
 import dev.arena.pvpai.client.PvpAiClient;
-import dev.arena.pvpai.client.widgets.WidgetKit;
+import dev.arena.pvpai.client.widgets.Draw;
+import dev.arena.pvpai.client.widgets.Theme;
+import dev.arena.pvpai.config.PvpConfig;
+import dev.arena.pvpai.core.SelfState;
+import dev.arena.pvpai.core.WorldSnapshot;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
+import java.util.List;
+
 /**
- * The one screen this mod shows, for both the dashboard and settings.
+ * The mod's panel: a plain vanilla {@link Screen} full of plain vanilla {@link Button}s.
  *
- * <p>This is a normal {@code Screen} subclass, which is the only reliable way to put a panel on the
- * 26.3 client: {@code Minecraft} exposes no {@code screen} field and no accessor for one, so a mod
- * cannot find an existing screen to attach widgets to. Owning the screen also means input, Escape,
- * resize and focus all follow vanilla's own paths instead of being re-implemented.
+ * <p>Everything clickable here is a button registered with the screen, so the game's own input
+ * pipeline decides what was clicked. The previous version hit-tested clicks by hand against
+ * rectangles it computed itself; that had to agree with drawing, GUI scale, panel origin and
+ * scissor at once, and when it did not, every button silently did nothing. This design cannot have
+ * that bug: there is no code of ours between a click and the button it lands on.
  *
- * <p>It is deliberately not a pause screen: the AI keeps thinking while you are configuring it, and
- * that is also why the emergency stop is one click away on every tab.
+ * <p>The screen stays open while the AI runs, which is why {@link #isPauseScreen()} is false.
  */
 public final class PvpAiScreen extends Screen {
 
-    private boolean settings;
-    private int lastWidth = -1;
-    private int lastHeight = -1;
-    private final WidgetKit kit;
+    static final String[] SETTING_TABS = {
+            "General", "Combat", "Movement", "Placement", "Healing", "Loot", "Kit", "Safety", "Learning", "Server"
+    };
 
-    private PvpAiScreen(Component title, boolean settings, WidgetKit kit) {
+    private boolean settings;
+    private int tab;
+    private List<Button> controls = List.of();
+    private boolean openedLogged;
+    private boolean renderedLogged;
+
+    private PvpAiScreen(Component title, boolean settings) {
         super(title);
         this.settings = settings;
-        this.kit = kit;
     }
+
+    public static PvpAiScreen dashboard() {
+        return new PvpAiScreen(Component.literal("Arena PvP AI"), false);
+    }
+
+    public static PvpAiScreen settings() {
+        return new PvpAiScreen(Component.literal("Arena PvP AI - Settings"), true);
+    }
+
+    boolean isSettings() { return settings; }
+
+    int settingsTab() { return tab; }
 
     /**
-     * Builds and returns the screen. Construction is separated from showing so the caller decides
-     * when the client switches to it.
+     * Registers every control with the screen.
+     *
+     * <p>{@code clearWidgets()} first, because vanilla calls {@code init()} again on resize and on
+     * every rebuild; appending without clearing would stack duplicate controls on top of each other,
+     * so the topmost one takes the click and the rest look dead.
      */
-    public static Screen dashboard() {
-        WidgetKit kit = new WidgetKit();
-        return new PvpAiScreen(Component.literal("Arena PvP AI"), false, kit);
-    }
-
-    public static Screen settings() {
-        WidgetKit kit = new WidgetKit();
-        return new PvpAiScreen(Component.literal("Arena PvP AI Settings"), true, kit);
-    }
-
-    public boolean isSettings() { return settings; }
-
-    /** Switches between the dashboard and settings without leaving the screen. */
-    void switchTo(boolean toSettings) {
-        this.settings = toSettings;
-        layout();
-    }
-
-    /** The layout function. Called from {@link #init()} and again after a resize. */
-    private void layout() {
-        lastWidth = width;
-        lastHeight = height;
-        kit.screen = this;
-        kit.controls().clear();
-        if (settings) SettingsSurface.build(kit, width, height);
-        else AiSurface.build(kit, width, height);
-        syncInputBounds();
-    }
-
     @Override
     protected void init() {
-        layout();
-        // Diagnostics on purpose: the panel's lifecycle is the one thing no test here can observe,
-        // so it announces itself in the game log. "opened" with no "render" means the screen was
-        // set but is not being drawn; neither line means the key never opened it.
-        PvpAiClient.loggerInfo("panel opened (" + (settings ? "settings" : "dashboard") + "), "
-                + kit.controls().size() + " controls at " + width + "x" + height);
-    }
-
-    /** Rebuilds the panel in place, which is how a tab change re-lays-out without leaving the screen. */
-    void rebuild() {
-        layout();
-    }
-
-    /** Keeps the hit rectangles in step with a resize or a re-layout. */
-    private void syncInputBounds() {
-        kit.relayout(kit.x(), kit.y(), kit.w(), kit.h());
-    }
-
-    private static boolean renderLogged;
-    private static boolean clickLogged;
-
-    @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-        if (!renderLogged) {
-            renderLogged = true;
-            PvpAiClient.loggerInfo("panel rendering (first frame at " + g.guiWidth() + "x" + g.guiHeight() + ")");
+        clearWidgets();
+        PvpConfig cfg = ConfigManager.get();
+        controls = settings
+                ? SurfaceBuilder.settings(this, cfg)
+                : SurfaceBuilder.dashboard(this, cfg);
+        for (Button b : controls) {
+            addRenderableWidget(b);
         }
-        // 26.3 draws screens through extractRenderState; there is no render() to override any more.
-        // The panel paints its own scrim, so the world behind it is dimmed but still visible.
-        kit.render(g, mouseX, mouseY);
-    }
-
-    /**
-     * Redraws the panel's state after every input, so a button's enabled/highlighted look always
-     * matches what the AI is actually doing.
-     *
-     * <p>Without this a panel built once at open time goes stale: press Start and "Start" still
-     * looks available while "Stop" still looks unavailable, which reads as buttons that do not work
-     * even though the click landed. Re-laying-out re-reads the live state; it is a few dozen
-     * rectangles, so it is cheaper than tracking which controls depend on what.
-     *
-     * <p>The hover state is handled by the render pass reading live mouse coordinates, so this does
-     * not fight it.
-     */
-    @Override
-    public void tick() {
-        super.tick();
-        // Only when the screen size actually changed. Rebuilding unconditionally every tick made
-        // the panel re-create its controls sixty times a second, which threw away any drag in
-        // progress and made the whole surface feel unresponsive.
-        if (width != lastWidth || height != lastHeight) {
-            lastWidth = width;
-            lastHeight = height;
-            layout();
+        if (!openedLogged) {
+            openedLogged = true;
+            PvpAiClient.loggerInfo("panel opened: " + (settings ? "settings" : "dashboard")
+                    + ", " + controls.size() + " buttons, " + width + "x" + height);
         }
     }
 
-    /**
-     * Deliberately does not call super: the vanilla implementation draws a menu background, which
-     * would fight the panel's own scrim and hide the game.
-     */
-    @Override
-    public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+    /** Rebuilds the controls in place, so labels and disabled states follow the real state. */
+    void rebuildNow() {
+        init();
     }
 
-    @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (!clickLogged) {
-            clickLogged = true;
-            PvpAiClient.loggerInfo("panel received a click at " + (int) event.x() + "," + (int) event.y()
-                    + " (button " + event.button() + ")");
-        }
-        if (kit.mouseClicked(event)) return true;
-        if (!kit.contains(event.x(), event.y())) {
-            PvpAiClient.loggerInfo("click outside the panel - closing");
-            close();
-            return true;
-        }
-        PvpAiClient.loggerInfo("click at " + (int) event.x() + "," + (int) event.y()
-                + " hit no control (panel is at " + kit.x() + "," + kit.y() + " " + kit.w() + "x" + kit.h() + ")");
-        return false;
+    void showSettings() {
+        settings = true;
+        init();
     }
 
-    @Override
-    public boolean mouseReleased(MouseButtonEvent event) {
-        kit.mouseReleased();
-        return true;
+    void showDashboard() {
+        settings = false;
+        init();
     }
 
-    @Override
-    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
-        kit.mouseDragged(event);
-        return true;
+    void selectSettingsTab(int index) {
+        tab = index;
+        init();
     }
 
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
-        return kit.mouseScrolled(mouseX, mouseY, vertical);
-    }
-
-    @Override
-    public boolean keyPressed(KeyEvent event) {
-        if (event.key() == 256) { // Escape closes the panel, not the world.
-            close();
-            return true;
-        }
-        return kit.keyPressed(event);
-    }
-
-    /** Escape is handled here so the panel closes without the world pausing or a menu appearing. */
-    @Override
-    public boolean shouldCloseOnEsc() {
-        return true;
-    }
-
-    private void close() {
+    void closeScreen() {
         ScreenRegistry.close();
     }
 
     @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        if (!renderedLogged) {
+            renderedLogged = true;
+            PvpAiClient.loggerInfo("panel rendering at " + g.guiWidth() + "x" + g.guiHeight());
+        }
+        // Opaque backdrop: the world behind must not compete with the panel for the eye, and a
+        // translucent scrim over a bright world made the buttons hard to see.
+        g.fill(0, 0, g.guiWidth(), g.guiHeight(), 0xF0101216);
+        drawChrome(g);
+        // Buttons draw themselves: vanilla renders registered widgets after this method.
+    }
+
+    private void drawChrome(GuiGraphicsExtractor g) {
+        String title = settings ? "SETTINGS" : "ARENA PVP AI";
+        Draw.textShadow(g, title, 16, 14, Theme.TEXT);
+        Draw.divider(g, 16, 30, width - 32);
+
+        if (settings) {
+            Draw.right(g, "changes save immediately", width - 16, 14, Theme.TEXT_FAINT);
+            return;
+        }
+
+        PvpAiClient ai = PvpAiClient.get();
+        int x = 16 + 120 + 16;
+        int y = 40;
+        int row = 24;
+
+        if (ai == null) {
+            Draw.text(g, "Client runtime did not initialise - check the log.", x, y, Theme.DANGER);
+            return;
+        }
+        boolean armed = ai.isArmed();
+        String state = armed ? "ACTIVE" : ai.safety().isPaused() ? "PAUSED" : "IDLE";
+        int colour = armed ? Theme.SUCCESS : ai.safety().isPaused() ? Theme.WARN : Theme.TEXT_DIM;
+        Draw.pill(g, state, x, y, colour);
+
+        String blocked = ai.startBlockedReason();
+        if (!blocked.isEmpty() && !armed) {
+            Draw.text(g, "Blocked: " + Draw.ellipsis(blocked, width - x - 20), x, y + 18, Theme.DANGER);
+        }
+
+        WorldSnapshot world = ai.lastWorld();
+        Decision d = ai.lastDecision();
+        int ly = y + 40;
+        int col = x;
+
+        if (world != null) {
+            SelfState s = world.self;
+            Draw.healthBar(g, col, ly, 160, s.health, s.absorption);
+            Draw.text(g, String.format("%.0f hp   food %.0f   %s", s.health, s.food,
+                    s.sprinting ? "sprinting" : "walking"), col, ly + 10, Theme.TEXT_DIM);
+            Draw.text(g, "held: " + shortId(s.heldItem), col, ly + 22, Theme.TEXT_DIM);
+            Draw.text(g, "offhand: " + shortId(s.offhandItem), col, ly + 34, Theme.TEXT_DIM);
+        } else {
+            Draw.text(g, "No world snapshot yet - press Start in a world.", col, ly, Theme.TEXT_FAINT);
+        }
+
+        int ry = ly;
+        if (d != null) {
+            Draw.text(g, "goal: " + d.goal.name().toLowerCase(), col, ry + 50, Theme.ACCENT);
+            Draw.text(g, Draw.ellipsis(d.headline(), 200), col, ry + 62, Theme.TEXT_DIM);
+            if (d.target != null) {
+                Draw.text(g, String.format("target: %s  %.1f blocks", d.target.name, d.target.distance),
+                        col, ry + 74, Theme.TEXT_DIM);
+            }
+        }
+        if (ai.overlayVisible()) {
+            Draw.text(g, "HUD overlay: on", col, ry + 90, Theme.TEXT_FAINT);
+        }
+        Draw.text(g, Draw.ellipsis(ai.log().recent(1).isEmpty() ? "" : ai.log().recent(1).get(0).formatted(), 220),
+                col, ry + 104, Theme.TEXT_FAINT);
+    }
+
+    private static String shortId(String id) {
+        if (id == null || id.isEmpty()) return "empty";
+        int i = id.indexOf(':');
+        return i < 0 ? id : id.substring(i + 1);
+    }
+
+    @Override
     public boolean isPauseScreen() {
-        // False so single-player keeps running: the AI must be able to keep acting while the
-        // dashboard is open, and pausing would silently stop it from doing anything.
+        // False, so the AI keeps running while you configure it in single player.
         return false;
     }
 }
