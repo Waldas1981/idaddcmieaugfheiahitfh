@@ -3,6 +3,6 @@
   "key.pvpai.emergency_stop": "PvP AI emergency stop",
   "key.pvpai.toggle": "Toggle PvP AI",
   "key.pvpai.overlay": "Toggle PvP AI status overlay",
-  "category.pvpai": "Arena PvP AI",
+  "key.category.pvpai.main": "Arena PvP AI",
   "pvpai.screen.title": "Arena PvP AI"
 }

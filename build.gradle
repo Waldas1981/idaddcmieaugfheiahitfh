@@ -39,6 +39,10 @@ processResources {
 tasks.withType(JavaCompile).configureEach {
 	it.options.release = 25
 	it.options.encoding = 'UTF-8'
+	// -Xlint:all would fail the build on Loom's own generated classes; these three warnings are
+	// the ones that have historically hidden real bugs in this codebase (a dropped switch arm, a
+	// discarded exception, a null that was assumed non-null).
+	it.options.compilerArgs += ['-Xlint:deprecation', '-Xlint:unchecked', '-Xlint:fallthrough']
 }
 
 java {
@@ -47,7 +51,13 @@ java {
 	targetCompatibility = JavaVersion.VERSION_25
 }
 
+// The `dev` package is the offline test and benchmark harness: FakeWorld, SelfTest, Duel, RunDuel
+// and TraceDuel all have main() methods and exist to be run from a JDK, not shipped to players.
+// They belong to the source set (they are the only way to test the AI without Minecraft) but not
+// inside the mod jar.
 jar {
+	exclude 'dev/arena/pvpai/dev/**'
+
 	from("LICENSE") {
 		rename { "${it}_${project.base.archivesName.get()}" }
 	}
