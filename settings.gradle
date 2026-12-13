@@ -27,10 +27,12 @@ dependencyResolutionManagement {
 			name = 'Fabric'
 			url = 'https://maven.fabricmc.net/'
 		}
+		// Only the mirror. Listing mavenCentral() as well means Gradle falls through to it
+		// whenever the mirror is slow, and Maven Central answers shared runner egress with
+		// HTTP 429, which failed the build during configuration three separate times.
 		maven {
 			name = 'MavenCentralMirror'
 			url = 'https://maven-central.storage-download.googleapis.com/maven2/'
 		}
-		mavenCentral()
 	}
 }
