@@ -119,6 +119,45 @@ jobs:
             gh release upload "$tag" "$f" --clobber
           done
 
+      # Verifies what was actually published, not what was built: the jar is downloaded back from
+      # the release and its manifest and contents are printed. Release assets are served from a
+      # host the authoring sandbox cannot reach, so this is the only way the artefact can be
+      # inspected from there.
+      - name: Inspect the published jar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p inspect
+          gh release download dev-build -p 'pvpai-*.jar' -D inspect --clobber
+          jar=$(ls inspect/*.jar | grep -v sources | head -1)
+          {
+            echo '### jar inspection'
+            echo
+            echo "published: \`$(basename "$jar")\` — $(stat -c%s "$jar") bytes"
+            echo "sha256: \`$(sha256sum "$jar" | cut -d' ' -f1)\`"
+            echo
+            echo '**fabric.mod.json as shipped:**'
+            echo '```json'
+            unzip -p "$jar" fabric.mod.json
+            echo '```'
+            echo
+            echo "classes: $(unzip -l "$jar" | grep -c '\.class$')"
+            echo "entries: $(unzip -l "$jar" | tail -1 | awk '{print $2}')"
+            echo
+            echo '**resources:**'
+            echo '```'
+            unzip -l "$jar" | grep -E 'assets/|\.json$' | head -20
+            echo '```'
+            echo
+            echo '**dev harness inside the jar (must be empty):**'
+            echo '```'
+            unzip -l "$jar" | grep 'pvpai/dev/' || echo '(none — harness correctly excluded)'
+            echo '```'
+          } > jar-report.md
+          cat jar-report.md
+          bash .github/scripts/report.sh jar-report.md
+
       - name: Run the self tests through Gradle too
         run: |
           set -o pipefail
