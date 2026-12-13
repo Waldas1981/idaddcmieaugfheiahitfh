@@ -1,0 +1,292 @@
+package dev.arena.pvpai.client;
+
+import dev.arena.pvpai.ai.AiEngine;
+import dev.arena.pvpai.ai.Decision;
+import dev.arena.pvpai.ai.Goal;
+import dev.arena.pvpai.ai.InputSequencer;
+import dev.arena.pvpai.ai.PlacementController;
+import dev.arena.pvpai.ai.Intent;
+import dev.arena.pvpai.client.ui.HudOverlay;
+import dev.arena.pvpai.client.ui.ScreenRegistry;
+import dev.arena.pvpai.config.PvpConfig;
+import dev.arena.pvpai.core.WorldSnapshot;
+import dev.arena.pvpai.learning.DemonstrationRecorder;
+import dev.arena.pvpai.learning.ImitationModel;
+import dev.arena.pvpai.log.ActivityLog;
+import dev.arena.pvpai.metrics.SessionStats;
+import dev.arena.pvpai.safety.SafetyController;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.file.Path;
+import java.util.List;
+
+/**
+ * Client entry point and the single owner of the AI's runtime state.
+ *
+ * <p>Order of operations per client tick:
+ * <ol>
+ *   <li>Safety checks (screen open, death, disconnect, server warning).</li>
+ *   <li>If running: observe, decide, then apply through the {@link InputSequencer}.</li>
+ *   <li>If not running: do nothing at all - no inputs are touched.</li>
+ * </ol>
+ */
+public final class PvpAiClient implements ClientModInitializer {
+
+    public static final String MOD_ID = "pvpai";
+    public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+
+    private static PvpAiClient instance;
+
+    private final ActivityLog activity = new ActivityLog(200);
+    private final SessionStats stats = new SessionStats();
+    private final SafetyController safety = new SafetyController();
+    private final InputSequencer sequencer = new InputSequencer();
+    private final ActionExecutor executor = new ActionExecutor();
+    private final WorldObserver observer = new WorldObserver();
+    private final TickHistory history = new TickHistory(1200);
+
+    private AiEngine engine;
+    private DemonstrationRecorder recorder;
+    private ImitationModel model;
+    private String lastDimension = "";
+    private long tick;
+    private WorldSnapshot lastWorld;
+    private Decision lastDecision;
+    private boolean showOverlay = true;
+    private float healthAtLastTick = 20f;
+    private int screenOpenTicks;
+
+    @Override
+    public void onInitializeClient() {
+        instance = this;
+        ConfigManager.load();
+        KeyBinds.register();
+        HudOverlay.register();
+
+        PvpConfig cfg = ConfigManager.get();
+        activity.setMaxLines(cfg.logging.maxLines);
+        engine = new AiEngine(cfg, activity, System.nanoTime());
+        activity.setSink(entry -> {
+            if (ConfigManager.get().logging.verbose) LOGGER.info(entry.formatted());
+        });
+        Path dataDir = FabricLoader.getInstance().getGameDir().resolve("pvpai");
+        recorder = new DemonstrationRecorder(dataDir.resolve("demos"));
+        model = new ImitationModel(1234);
+        Path modelPath = FabricLoader.getInstance().getGameDir().resolve(cfg.learning.modelFile);
+        if (model.load(modelPath)) activity.info("Loaded imitation model from " + modelPath);
+
+        ClientTickEvents.END_CLIENT_TICK.register(this::onTick);
+        ScreenRegistry.register();
+        activity.info("PvP AI ready. Press " + Compat.keyName(KeyBinds.openMenu) + " to open the menu.");
+    }
+
+    public static PvpAiClient get() { return instance; }
+
+    // ------------------------------------------------------------------ tick
+
+    private void onTick(Minecraft mc) {
+        tick++;
+        activity.setTick(tick);
+        PvpConfig cfg = ConfigManager.get();
+
+        // ---- keybinds are polled whether or not the AI runs ----------------------------
+        handleKeybinds(mc);
+
+        if (mc.player == null || mc.level == null) {
+            if (isRunning()) stop("Left the world");
+            lastWorld = null;
+            return;
+        }
+
+        // ---- safety --------------------------------------------------------------------
+        // Our own surfaces are hosted on a vanilla screen, so they must not count as "the player
+        // opened a menu and stopped playing" - unless the user asked for that behaviour.
+        boolean screenOpen = mc.screen != null && !ScreenRegistry.isOpen();
+        if (screenOpen) screenOpenTicks++; else screenOpenTicks = 0;
+        String dimension = mc.level.dimension().location().toString();
+        if (isRunning() && cfg.safety.stopOnDimensionChange && !lastDimension.isEmpty()
+                && !lastDimension.equals(dimension)) {
+            stop("Dimension changed");
+        }
+        lastDimension = dimension;
+
+        var reason = safety.check(cfg, true, mc.player.isAlive(), screenOpenTicks > 2, dimension, List.of());
+        if (reason != null) {
+            stop(reason.message);
+            return;
+        }
+
+        if (!isRunning()) {
+            if (lastWorld != null) lastWorld.tickIndex++;
+            return;
+        }
+
+        // ---- observe -------------------------------------------------------------------
+        CooldownTracker.tick((int) (tick % Integer.MAX_VALUE),
+                Compat.itemId(mc.player.getMainHandItem()));
+        WorldSnapshot world = observer.read();
+        lastWorld = world;
+        stats.ticks++;
+        float dmgTaken = Math.max(0, healthAtLastTick - world.self.health);
+        stats.damageTaken += dmgTaken;
+        healthAtLastTick = world.self.health;
+
+        // ---- decide --------------------------------------------------------------------
+        Decision d;
+        try {
+            d = engine.tick(world);
+        } catch (Throwable t) {
+            LOGGER.error("Decision cycle failed", t);
+            emergencyStop("Internal error: " + t.getClass().getSimpleName());
+            return;
+        }
+        lastDecision = d;
+        history.push(tick, d, world.self.health, engine.placement().blocksUsed());
+
+        if (d.target != null) executor.setTargetEntity(d.target.id);
+        if (d.warnings.size() > 0) activity.warn(d.warnings.get(0));
+
+        // ---- act -----------------------------------------------------------------------
+        Intent wanted = d.intent;
+        var applied = sequencer.push(wanted, tick);
+        if (applied.intent().attack) {
+            // Our own sample of the vanilla cooldown says how long the next swing must wait.
+            float cd = world.self.attackCooldown;
+            executor.setCooldownWait(cd >= 0.92f ? 0 : (int) Math.ceil((0.92f - cd) / 0.2f));
+        }
+        if (applied.intent().attack) CooldownTracker.onSwing(tick);
+        executor.apply(applied.intent(), mc);
+
+        // ---- learning ------------------------------------------------------------------
+        if (cfg.learning.recordDemonstrations && recorder.recording() && world.tickIndex % 2 == 0) {
+            recorder.record(world, d.target, new double[]{
+                    applied.intent().move.x(), applied.intent().move.z(),
+                    applied.intent().sprint ? 1 : 0, applied.intent().jump ? 1 : 0,
+                    applied.intent().attack ? 1 : 0, applied.intent().useItem ? 1 : 0,
+                    applied.intent().blocking ? 1 : 0, applied.intent().switchToKeyword != null ? 1 : 0
+            });
+        }
+
+        if (world.self.health <= 0) stats.deaths++;
+        if (d.goal == Goal.ATTACK && applied.intent().attack) stats.swings++;
+    }
+
+    /**
+     * Key handling is split out because it is the one place where a mapping press must be
+     * consumed exactly once per tick. If the mapping API changes, only this method changes.
+     */
+    private void handleKeybinds(Minecraft mc) {
+        if (KeyBinds.openMenu != null && KeyBinds.openMenu.consumeClick()) {
+            ScreenRegistry.openDashboard();
+        }
+        if (KeyBinds.emergencyStop != null && KeyBinds.emergencyStop.consumeClick()) {
+            emergencyStop("Emergency stop key pressed");
+        }
+        if (KeyBinds.toggleAi != null && KeyBinds.toggleAi.consumeClick()) {
+            if (isRunning()) stop("Stopped by the toggle key"); else start();
+        }
+        if (KeyBinds.showOverlay != null && KeyBinds.showOverlay.consumeClick()) {
+            showOverlay = !showOverlay;
+        }
+    }
+
+    // ------------------------------------------------------------------ lifecycle
+
+    public boolean start() {
+        PvpConfig cfg = ConfigManager.get();
+        if (!safety.canStart(cfg)) {
+            activity.warn("Cannot start: " + safety.lastStopMessage());
+            return false;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) {
+            activity.warn("Cannot start: not in a world");
+            return false;
+        }
+        cfg.general.running = true;
+        safety.start();
+        engine = new AiEngine(cfg, activity, System.nanoTime());
+        sequencer.configure(cfg.general.reactionDelayMs / 50, cfg.general.humanisationJitterTicks);
+        stats.reset();
+        healthAtLastTick = mc.player.getHealth();
+        activity.action("AI started");
+        if (cfg.learning.recordDemonstrations && cfg.learning.recordingConsent) {
+            recorder.giveConsent(true);
+            recorder.start(String.valueOf(System.currentTimeMillis()));
+        }
+        return true;
+    }
+
+    public void stop(String why) {
+        PvpConfig cfg = ConfigManager.get();
+        cfg.general.running = false;
+        safety.stop(SafetyController.StopReason.USER_STOP);
+        executor.releaseAll(Minecraft.getInstance());
+        sequencer.releaseAll();
+        if (recorder.recording()) recorder.stop();
+        activity.action("AI stopped: " + why);
+    }
+
+    /** Emergency stop: releases everything first, then reports. Order matters. */
+    public void emergencyStop(String why) {
+        PvpConfig cfg = ConfigManager.get();
+        cfg.general.running = false;
+        safety.stop(SafetyController.StopReason.USER_EMERGENCY_STOP);
+        Intent released = sequencer.releaseAll();
+        Minecraft mc = Minecraft.getInstance();
+        executor.apply(released, mc);
+        executor.releaseAll(mc);
+        if (recorder.recording()) recorder.stop();
+        stats.emergencyStops++;
+        activity.error("EMERGENCY STOP: " + why);
+        LOGGER.warn("Emergency stop: {}", why);
+    }
+
+    public boolean isRunning() { return safety.isRunning() && ConfigManager.get().general.running; }
+
+    /**
+     * Opens the dashboard. The host is always a vanilla screen (26.3 asks mods not to subclass
+     * Screen); the mod's surface is attached to it and the AI keeps running underneath.
+     */
+    public void openMenu() {
+        ScreenRegistry.openDashboard();
+    }
+
+    public void openSettings() {
+        ScreenRegistry.openSettings();
+    }
+
+    // ------------------------------------------------------------------ accessors for the UI
+
+    public ActivityLog log() { return activity; }
+    public SessionStats stats() { return stats; }
+    public SafetyController safety() { return safety; }
+    public AiEngine engine() { return engine; }
+    public TickHistory history() { return history; }
+    public WorldSnapshot lastWorld() { return lastWorld; }
+    public Decision lastDecision() { return lastDecision; }
+    public ActionExecutor executor() { return executor; }
+    public DemonstrationRecorder recorder() { return recorder; }
+    public ImitationModel model() { return model; }
+    public PlacementController placement() { return engine == null ? null : engine.placement(); }
+    public long ticks() { return tick; }
+    public boolean overlayVisible() { return showOverlay; }
+    public void toggleOverlay() { showOverlay = !showOverlay; }
+
+    public void reloadConfig() {
+        ConfigManager.load();
+        activity.setMaxLines(ConfigManager.get().logging.maxLines);
+    }
+
+    public void resetSession() {
+        if (engine != null) engine.reset();
+        stats.reset();
+        history.clear();
+        activity.action("Session reset");
+    }
+}

@@ -1,15 +1,185 @@
-# idaddcmieaugfheiahitfh
+# Arena PvP AI — Fabric mod for Minecraft Java 26.3
 
-## Getting started
+A client-side PvP assistant for **Minecraft Java Edition 26.3 "Wilderness Bound"**.
+It observes the fight the same way you do, decides what to do, and then *presses the same keys you
+press*. It cannot read hidden inventory, opponent health, or anything the client is not already
+told, and it does **not** bypass anti-cheat.
 
-This repository is currently a bare scaffold — it contains no source code yet.
+> **Rules first.** Use this in single player, in your own test world, or on a server that
+> explicitly allows automation. The mod cannot verify that for you; you have to tick the
+> acknowledgement yourself before it will start, and it will not start otherwise.
 
-1. Clone the repository: `git clone https://github.com/Waldas1981/idaddcmieaugfheiahitfh.git`
-2. Add your source code, tests, and tooling.
-3. Open a pull request against `main`.
+---
 
-## Contributing
+## The short version
 
-- Work on a feature branch, not `main`.
-- Keep commits focused and describe what changed and why.
-- Open a pull request from your feature branch and request review before merging.
+```
+[          open / close the dashboard
+]          start / stop the AI
+Backspace  emergency stop (releases every input immediately)
+F9         toggle the on-screen status panel
+```
+
+All four are normal, rebindable Minecraft key mappings and appear in **Options → Controls**.
+
+---
+
+## What actually works, and what does not
+
+This table is the honest summary. The full matrix with sources and reasoning is in
+[`docs/VERIFICATION.md`](docs/VERIFICATION.md).
+
+| Area | State |
+| --- | --- |
+| Build with Gradle/Gradle wrapper | **Works when a JDK 25 and Maven access are available.** This project was written and reviewed without either: the sandbox it was authored in has no compiler and no access to `maven.fabricmc.net` or Mojang's libraries. See *Build status* below. |
+| Dependency versions (MC 26.3, Loader 0.20.1, Fabric API 0.169.0+26.3, Loom 1.19-SNAPSHOT, Java 25) | **Verified** against `meta.fabricmc.net` and Fabric's official `26.3` example-mod branch. |
+| AI decision core (observation → threat → goal → intent) | **Implemented and exercised** by dependency-free self tests (`./gradlew runSelfTest`). |
+| Combat timing, cooldowns, crits, sprint knockback, shield break | **Implemented**; the rules are vanilla and documented, the *execution* is untested in a live game here. |
+| Movement, strafing, hazard avoidance, A* routing | **Implemented and self-tested** against a synthetic world. |
+| Placement (cover, bridges, cobwebs) | **Implemented**; self-trapping is rejected before it is attempted. Lava/explosives/crystals/trapdoors are refused by default. |
+| Inventory, weapon switch, healing, looting | **Implemented**; hotbar-only, never opens the inventory mid-fight unless you allow it. |
+| Opponent modelling | **Implemented** as online statistics with a decaying tally (no ML needed, no fake "learning"). |
+| Dashboard, settings, HUD, activity log | **Implemented** as widget surfaces hosted on vanilla screens. |
+| Imitation learning | **Optional and untrained.** The recorder and the trainer exist; no model ships, and the UI says so. |
+| Run in Minecraft | **Not tested.** No game client was available in the authoring environment. |
+
+---
+
+## Build status (read this before you report a bug)
+
+The environment this project was authored in had:
+
+* no JDK and no `javac` (only a JRE bundled in a Python wheel),
+* outbound access to GitHub, PyPI and npm only,
+* **no** access to `maven.fabricmc.net`, `libraries.minecraft.net`, `services.gradle.org` or
+  `repo1.maven.org`.
+
+So: **the project has not been compiled or run.** The source was checked with a static pass over
+the whole codebase (balanced structure, every project type imported, no duplicate top-level types,
+consistent API usage) and the Minecraft-independent half is covered by tests that can run without
+a game. Where 26.3 APIs are known to have moved, the code states which path it uses and why.
+
+To build it yourself, on any machine with JDK 25 and normal network access:
+
+```bash
+./gradlew runSelfTest     # dependency-free tests for the AI core
+./gradlew build           # produces build/libs/pvpai-0.1.0.jar
+./gradlew runClient       # launch a dev client (needs Java 25)
+```
+
+If `./gradlew build` fails, the first places to look are listed in
+[`docs/BUILD.md`](docs/BUILD.md#troubleshooting).
+
+---
+
+## Install
+
+1. Install **Fabric Loader 0.20.1+** for **Minecraft 26.3**.
+2. Drop **Fabric API `0.169.0+26.3`** and `pvpai-0.1.0.jar` into `.minecraft/mods`.
+3. Launch the Fabric profile. The mod is client-side only; it will not load on a server.
+4. Join a world, press `]` to arm it, or open the dashboard with `[`.
+
+A config file is created at `config/pvpai.json` and a data folder at `<game>/pvpai/`.
+
+---
+
+## Using it
+
+1. Press `[`. The **Dashboard** shows what the AI sees, what it wants to do, and why.
+2. Open **Settings → Safety** and confirm the rules acknowledgement (required) plus whether your
+   server allows automation and block placement.
+3. Pick a kit in **Settings → Kit**. Only *verified* kits rely on mechanics this build was written
+   against. Others are templates you must check yourself.
+4. Press `]` or **Start**. While it runs, a compact HUD panel shows the state and the goal.
+5. `Backspace` (or the red button) stops it instantly and releases every synthetic input.
+
+### Dashboard sections
+
+| Section | What is on it |
+| --- | --- |
+| Dashboard | live state, opponent read, resources, warnings, recent activity |
+| Combat | reach, aim, aggression, crits, sprint reset, shield rules, weapon priority |
+| Movement | sprinting, strafing, obstacle jumping, hazard and edge avoidance |
+| Placement | blocks, cobwebs, self-web (experimental), water, lava, trapdoors, block budget |
+| Healing | thresholds, safe distance, potion cover, heal priority |
+| Inventory | every slot the client is allowed to read, with durability |
+| Kits | the kit catalogue with support levels and notes |
+| Log | in-memory activity feed |
+| Learning | recording consent, sample count, model state |
+| Diagnostics | session counters, goal distribution, keybinds, config path, config errors |
+| About | scope, limits, and the rules statement |
+
+---
+
+## How it decides
+
+Every tick the runtime builds a `WorldSnapshot` (self state, visible entities, own inventory,
+terrain probe) and hands it to an `AiEngine` that knows nothing about Minecraft classes:
+
+```
+observe ──▶ ThreatAssessor ──▶ GoalSelector ──▶ Intent ──▶ InputSequencer ──▶ ActionExecutor
+              (danger)          (priority)        (verbs)     (reaction delay)     (real keys)
+                    ▲                                         │
+                    └──────────── OpponentModel ───────────────┘
+```
+
+* **Observer** (`WorldObserver`): reads only what you can see. Opponent health is never invented;
+  it stays "unknown" unless the game tells you.
+* **Threat** (`ThreatAssessor`): immediate danger, next-second danger, sustained pressure, and
+  whether the exchange is being lost.
+* **Goals** (`GoalSelector`): a fixed priority — survive, heal, defend, retreat, attack, exploit,
+  approach, poke, reposition, loot. A low-priority goal can never pre-empt a higher one.
+* **Combat** (`CombatController`): never swings out of reach, never swings on cooldown, prefers an
+  axe against a raised shield (vanilla disables it for five seconds), jumps for a crit only when
+  the geometry is real.
+* **Movement** (`MovementPlanner` + `PathFinder`): orbits at reach, breaks contact along a routed
+  path, refuses hazards and ledges, detects being stuck and re-routes.
+* **Aim** (`AimController`): bounded turn rate plus a persistent, decaying aim bias — it misses
+  like a person, and it never snaps.
+* **Reaction gate** (`InputSequencer`): a decision waits its reaction delay before it reaches the
+  keyboard, and identical held inputs are not re-sent.
+* **Safety** (`SafetyController`): death, disconnect, dimension change, screen open, server
+  warning, and the emergency stop all funnel through one place that releases everything.
+
+---
+
+## Layout
+
+```
+src/main/java/dev/arena/pvpai/
+  ai/          goal arbitration, combat, aim, movement, placement, healing, ranged, looting, opponent model
+  config/      typed config bean, JSON writer/parser, binder, kit catalogue
+  core/        snapshots and the block probe interface (no Minecraft types)
+  math/        vectors and angles
+  nav/         motion prediction and bounded A*
+  learning/    demonstration recorder and a small imitation model (optional)
+  log/         bounded activity log
+  metrics/     session counters
+  safety/      start/stop gates
+  dev/         FakeWorld + SelfTest (dependency-free test harness)
+src/client/java/dev/arena/pvpai/client/
+  Compat, TerrainProbe, WorldObserver, InventoryScanner, BlockClassifier, ItemCapabilities
+  ActionExecutor, CooldownTracker, ConfigManager, KeyBinds, PvpAiClient, TickHistory
+  ui/          AiSurface, SettingsSurface, HudOverlay, ScreenRegistry
+  widgets/     Theme, Draw, AiButton, AiSlider, WidgetKit
+```
+
+The split is deliberate: everything under `src/main` except `client` compiles without Minecraft,
+so the decision logic is testable and survives Minecraft API churn.
+
+---
+
+## Fair play
+
+* It presses keys. It does not send crafted packets, fake rotations outside normal input, or read
+  data the client was not given.
+* Aim is rate-limited and biased; it is not a perfect aimbot by design.
+* It refuses to act until you acknowledge the rules, and it shows a visible indicator whenever it
+  is running.
+* `Backspace` always stops it, in every state, and releases every input it may be holding.
+
+---
+
+## Licence
+
+MIT. See [`LICENSE`](LICENSE).

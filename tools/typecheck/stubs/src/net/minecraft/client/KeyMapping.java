@@ -1,0 +1,15 @@
+package net.minecraft.client;
+public class KeyMapping {
+    public KeyMapping(String id, int keyCode, Category category) {}
+    public static void set(com.mojang.blaze3d.platform.InputConstants.Key key, boolean pressed) {}
+    public static void click(com.mojang.blaze3d.platform.InputConstants.Key key) {}
+    public com.mojang.blaze3d.platform.InputConstants.Key getDefaultKey() { return new com.mojang.blaze3d.platform.InputConstants.Key(); }
+    public String getName() { return ""; }
+    public net.minecraft.network.chat.Component getTranslatedKeyMessage() { return net.minecraft.network.chat.Component.literal(""); }
+    public String saveString() { return ""; }
+    public boolean isDown() { return false; }
+    public boolean consumeClick() { return false; }
+    public static final class Category {
+        public static Category register(net.minecraft.resources.Identifier id) { return new Category(); }
+    }
+}
