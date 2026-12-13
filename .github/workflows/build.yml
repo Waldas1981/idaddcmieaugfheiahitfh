@@ -232,9 +232,9 @@ jobs:
         run: |
           set +e
           {
-            echo '### 26.3 API dump for the UI layer'
-            echo '```java'
-            head -c 55000 "$RUNNER_TEMP/api.log"
+            echo '### 26.3: who holds the open screen?'
+            echo '```'
+            sed -n '/^jar=/,$p' "$RUNNER_TEMP/api.log" | head -c 40000
             echo '```'
           } > api-report.md
           bash .github/scripts/report.sh api-report.md
