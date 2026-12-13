@@ -189,7 +189,6 @@ public final class PvpConfig {
 
     public static final class Safety {
         /** The user must tick this in the UI before the AI can start. */
-        public boolean rulesAcknowledged = false;
         public boolean stopOnDeath = true;
         public boolean stopOnDisconnect = true;
         public boolean stopOnDimensionChange = true;

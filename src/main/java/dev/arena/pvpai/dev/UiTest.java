@@ -46,6 +46,7 @@ public final class UiTest {
         panelUsesAbsoluteEventCoordinates();
         oneInputStateSurvivesBetweenCalls();
         everyControlIsReachableWithAVisibleLabel();
+        controlsOutsideThePanelAreNotClickable();
     }
 
     // ------------------------------------------------------------------ helpers
@@ -287,6 +288,24 @@ public final class UiTest {
     /** Approximates the vanilla font: 6 px per character plus a little padding. */
     private static boolean fits(Control c, String label) {
         return label.length() * 6 <= c.w - 12;
+    }
+
+    /**
+     * Drawing is clipped to the panel, so a control outside it must not take clicks. Before this,
+     * settings rows pushed past the bottom edge were invisible but still swallowed clicks aimed at
+     * whatever was under them - which looks exactly like "the buttons are broken".
+     */
+    private void controlsOutsideThePanelAreNotClickable() {
+        int[] fired = {0};
+        PanelInput p = new PanelInput(new java.util.ArrayList<>(), 24, 46, 400, 200);
+        // A control well below the panel's bottom edge (a settings row at a small window size).
+        Control outside = add(p, Control.button(30, 260, 200, 16, "off-panel", Control.Style.NEUTRAL, c -> fired[0]++));
+        p.mouseClicked(outside.x + 10, outside.y + 8, 0);
+        check("a control outside the panel does not take the click", fired[0] == 0);
+
+        Control inside = add(p, Control.button(30, 60, 200, 16, "inside", Control.Style.NEUTRAL, c -> fired[0]++));
+        p.mouseClicked(inside.x + 10, inside.y + 8, 0);
+        check("a control inside the panel still works", fired[0] == 1);
     }
 
     private void check(String what, boolean ok) {

@@ -1,10 +1,10 @@
-# Arena PvP AI 0.1.0
+# Arena PvP AI 0.2.0
 
 A client-side PvP assistant for **Minecraft 26.3** (Fabric). Download the jar below and drop it in
 `.minecraft/mods`.
 
-- **File:** `pvpai-0.1.0.jar` — 229,067 bytes, 108 classes
-- **SHA-256:** `42c8816ae68bb07f9ca055be3ae2805ae31530c790c272b4396e99afb90b14c8`
+- **File:** `pvpai-0.2.0.jar`
+- **SHA-256:** printed by the build for each artefact; the release asset is the verified one
 - **Build:** commit `27132c6`, by GitHub Actions against real Minecraft 26.3 + Fabric API
 
 ## Requirements
@@ -21,10 +21,11 @@ Client side only. Nothing here works on a server without the client half install
 ## First run
 
 1. Press `[` to open the dashboard.
-2. In **Settings → Safety**, tick the rules acknowledgement.
-3. In **Settings → Server**, confirm automation is allowed for the world you are in — the AI refuses
-   to start otherwise. Leave it off for public servers unless their rules explicitly permit it.
-4. Press **Start**.
+2. Press **Start**. There is no acknowledgement step any more; Start just works.
+3. If you see a red **Fix** banner, it names the one setting blocking you — **Settings → Server →
+   Server allows automation** — and clicking the banner takes you there.
+
+"Stop" and "Backspace" (emergency stop) release every input the AI is holding.
 
 `Backspace` is the emergency stop: it releases every input immediately. `]` toggles the AI.
 

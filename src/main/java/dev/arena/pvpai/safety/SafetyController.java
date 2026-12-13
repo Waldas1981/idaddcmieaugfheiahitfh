@@ -15,7 +15,6 @@ public final class SafetyController {
         USER_EMERGENCY_STOP("Emergency stop pressed"),
         USER_STOP("Stopped by the player"),
         NOT_RUNNING("AI is not running"),
-        RULES_NOT_ACKNOWLEDGED("Server rules were not acknowledged"),
         NOT_IN_WORLD("Not in a world"),
         PLAYER_DEAD("Player died"),
         DISCONNECTED("Disconnected from the world"),
@@ -36,7 +35,6 @@ public final class SafetyController {
 
     public boolean canStart(PvpConfig cfg) {
         if (!cfg.general.masterEnabled) { lastStopMessage = StopReason.CONFIG_DISABLED.message; return false; }
-        if (!cfg.safety.rulesAcknowledged) { lastStopMessage = StopReason.RULES_NOT_ACKNOWLEDGED.message; return false; }
         if (!cfg.server.automationAllowed) { lastStopMessage = "Server profile says automation is not allowed"; return false; }
         return true;
     }

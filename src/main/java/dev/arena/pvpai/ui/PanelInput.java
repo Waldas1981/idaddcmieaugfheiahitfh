@@ -29,6 +29,11 @@ public final class PanelInput {
 
     public List<Control> controls() { return controls; }
 
+    /** True when the control is within the panel's own rectangle. */
+    private boolean inside(Control c) {
+        return c.x >= x && c.y >= y && c.x + c.w <= x + w && c.y + c.h <= y + h;
+    }
+
     public boolean dragging() { return dragging != null; }
 
     /**
@@ -48,6 +53,9 @@ public final class PanelInput {
     public boolean mouseClicked(double mx, double my, int button) {
         if (button != 0) return false;
         for (Control c : controls) {
+            // Drawing is clipped to the panel, so a control outside it must not be clickable here
+            // either - otherwise an invisible button takes the click meant for something else.
+            if (!inside(c)) continue;
             if (c.hovered(mx, my)) {
                 press(c, mx);
                 return true;
@@ -70,6 +78,7 @@ public final class PanelInput {
         if (vertical == 0) return false;
         if (!contains(mx, my)) return false;
         for (Control c : controls) {
+            if (!inside(c)) continue;
             if (c.kind == Control.Kind.SLIDER && c.hovered(mx, my)) {
                 adjust(c, vertical > 0 ? c.step : -c.step);
                 return true;

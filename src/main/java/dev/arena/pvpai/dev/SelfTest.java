@@ -94,7 +94,6 @@ public final class SelfTest {
         PvpConfig cfg = new PvpConfig();
         cfg.kit.profiles = KitRegistry.all();
         cfg.kit.active = "vanilla_sword";
-        cfg.safety.rulesAcknowledged = true;
         return cfg;
     }
 
@@ -405,10 +404,12 @@ public final class SelfTest {
     private static void safety() {
         PvpConfig cfg = defaults();
         SafetyController safety = new SafetyController();
-        cfg.safety.rulesAcknowledged = false;
-        check("blocks start when rules not acknowledged", !safety.canStart(cfg));
-        cfg.safety.rulesAcknowledged = true;
-        check("allows start once acknowledged", safety.canStart(cfg));
+        // The rules acknowledgement was removed at the user's request: it was the single reason
+        // Start refused to work, and a gate nobody expects is worse than no gate.
+        check("no acknowledgement is required to start", safety.canStart(cfg));
+        cfg.server.automationAllowed = false;
+        check("still refuses to start when the server disallows automation", !safety.canStart(cfg));
+        cfg.server.automationAllowed = true;
 
         safety.start();
         check("running after start", safety.isRunning());
@@ -481,7 +482,6 @@ public final class SelfTest {
         check("emergency release reports HALT", released.goal == Goal.HALT);
 
         SafetyController safety = new SafetyController();
-        cfg.safety.rulesAcknowledged = true;
         safety.start();
         safety.stop(SafetyController.StopReason.USER_EMERGENCY_STOP);
         check("safety reports stopped after emergency", !safety.isRunning());

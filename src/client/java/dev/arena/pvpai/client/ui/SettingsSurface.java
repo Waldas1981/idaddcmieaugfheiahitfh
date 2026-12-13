@@ -49,112 +49,112 @@ public final class SettingsSurface {
 
         PvpConfig cfg = ConfigManager.get();
         java.util.List<Note> notes = new java.util.ArrayList<>();
-        int x = panelX;
-        int y = panelY + 46;
-        int w = Math.max(300, panelW - 260);
-        int col = 0;
+        // A single column pushed the last rows past the bottom of the panel on a small window or a
+        // high GUI scale, where they were drawn clipped and could not be clicked. Two columns halve
+        // the height, and the cursor wraps automatically when a column fills up.
+        beginLayout(panelX, panelY + 46, panelW, panelY + panelH - 34);
 
         switch (tab) {
             case 0 -> {
-                slider(kit, x, y, w, "Reaction delay", 0, 400, 10, cfg.general.reactionDelayMs, " ms",
-                        v -> cfg.general.reactionDelayMs = (int) v); y += 18;
-                slider(kit, x, y, w, "Prediction horizon", 0, 15, 1, cfg.general.predictionHorizonTicks, " ticks",
-                        v -> cfg.general.predictionHorizonTicks = (int) v); y += 18;
-                slider(kit, x, y, w, "Log lines", 20, 500, 10, cfg.logging.maxLines, "",
-                        v -> cfg.logging.maxLines = (int) v); y += 20;
-                y = toggle(kit, x, y, w, "Master switch", () -> cfg.general.masterEnabled,
+                slider(kit, "Reaction delay", 0, 400, 10, cfg.general.reactionDelayMs, " ms",
+                        v -> cfg.general.reactionDelayMs = (int) v);
+                slider(kit, "Prediction horizon", 0, 15, 1, cfg.general.predictionHorizonTicks, " ticks",
+                        v -> cfg.general.predictionHorizonTicks = (int) v);
+                slider(kit, "Log lines", 20, 500, 10, cfg.logging.maxLines, "",
+                        v -> cfg.logging.maxLines = (int) v);
+                toggle(kit, "Master switch", () -> cfg.general.masterEnabled,
                         v -> cfg.general.masterEnabled = v);
-                y = toggle(kit, x, y, w, "Show HUD overlay", () -> cfg.general.showHud,
+                toggle(kit, "Show HUD overlay", () -> cfg.general.showHud,
                         v -> cfg.general.showHud = v);
-                y = toggle(kit, x, y, w, "Mirror log to game log", () -> cfg.logging.verbose,
+                toggle(kit, "Mirror log to game log", () -> cfg.logging.verbose,
                         v -> cfg.logging.verbose = v);
             }
             case 1 -> {
-                slider(kit, x, y, w, "Aggression", 0, 1, 0.05, cfg.combat.aggression, "",
-                        v -> cfg.combat.aggression = v); y += 18;
-                slider(kit, x, y, w, "Risk tolerance", 0, 1, 0.05, cfg.combat.riskTolerance, "",
-                        v -> cfg.combat.riskTolerance = v); y += 18;
-                slider(kit, x, y, w, "Retreat below", 2, 20, 1, cfg.combat.retreatHealth, " hp",
-                        v -> cfg.combat.retreatHealth = v); y += 18;
-                slider(kit, x, y, w, "Attack reach", 2.0, 3.2, 0.05, cfg.combat.attackReach, " blocks",
-                        v -> cfg.combat.attackReach = v); y += 18;
-                slider(kit, x, y, w, "Turn speed", 60, 720, 10, cfg.combat.maxTurnDegreesPerSecond, " deg/s",
-                        v -> cfg.combat.maxTurnDegreesPerSecond = v); y += 18;
-                slider(kit, x, y, w, "Aim error", 0, 10, 0.5, cfg.combat.aimErrorDegrees, " deg",
-                        v -> cfg.combat.aimErrorDegrees = v); y += 20;
-                y = toggle(kit, x, y, w, "Critical hits", () -> cfg.combat.criticalHits, v -> cfg.combat.criticalHits = v);
-                y = toggle(kit, x, y, w, "Sprint reset", () -> cfg.combat.sprintReset, v -> cfg.combat.sprintReset = v);
-                y = toggle(kit, x, y, w, "Shield use", () -> cfg.combat.shieldUse, v -> cfg.combat.shieldUse = v);
-                y = toggle(kit, x, y, w, "Axe against shields", () -> cfg.combat.shieldBreakWithAxe,
+                slider(kit, "Aggression", 0, 1, 0.05, cfg.combat.aggression, "",
+                        v -> cfg.combat.aggression = v);
+                slider(kit, "Risk tolerance", 0, 1, 0.05, cfg.combat.riskTolerance, "",
+                        v -> cfg.combat.riskTolerance = v);
+                slider(kit, "Retreat below", 2, 20, 1, cfg.combat.retreatHealth, " hp",
+                        v -> cfg.combat.retreatHealth = v);
+                slider(kit, "Attack reach", 2.0, 3.2, 0.05, cfg.combat.attackReach, " blocks",
+                        v -> cfg.combat.attackReach = v);
+                slider(kit, "Turn speed", 60, 720, 10, cfg.combat.maxTurnDegreesPerSecond, " deg/s",
+                        v -> cfg.combat.maxTurnDegreesPerSecond = v);
+                slider(kit, "Aim error", 0, 10, 0.5, cfg.combat.aimErrorDegrees, " deg",
+                        v -> cfg.combat.aimErrorDegrees = v);
+                toggle(kit, "Critical hits", () -> cfg.combat.criticalHits, v -> cfg.combat.criticalHits = v);
+                toggle(kit, "Sprint reset", () -> cfg.combat.sprintReset, v -> cfg.combat.sprintReset = v);
+                toggle(kit, "Shield use", () -> cfg.combat.shieldUse, v -> cfg.combat.shieldUse = v);
+                toggle(kit, "Axe against shields", () -> cfg.combat.shieldBreakWithAxe,
                         v -> cfg.combat.shieldBreakWithAxe = v);
-                y = toggle(kit, x, y, w, "Ranged attacks", () -> cfg.combat.rangedEnabled,
+                toggle(kit, "Ranged attacks", () -> cfg.combat.rangedEnabled,
                         v -> cfg.combat.rangedEnabled = v);
             }
             case 2 -> {
-                slider(kit, x, y, w, "Strafe switch", 4, 60, 1, cfg.movement.strafeSwitchTicks, " ticks",
-                        v -> cfg.movement.strafeSwitchTicks = (int) v); y += 18;
-                slider(kit, x, y, w, "Stuck timeout", 5, 80, 1, cfg.movement.stuckTicks, " ticks",
-                        v -> cfg.movement.stuckTicks = (int) v); y += 18;
-                slider(kit, x, y, w, "Path budget", 100, 3000, 50, cfg.movement.pathMaxNodes, " nodes",
-                        v -> cfg.movement.pathMaxNodes = (int) v); y += 20;
-                y = toggle(kit, x, y, w, "Sprint", () -> cfg.movement.sprint, v -> cfg.movement.sprint = v);
-                y = toggle(kit, x, y, w, "Strafe", () -> cfg.movement.strafing, v -> cfg.movement.strafing = v);
-                y = toggle(kit, x, y, w, "Jump obstacles", () -> cfg.movement.jumpForObstacles,
+                slider(kit, "Strafe switch", 4, 60, 1, cfg.movement.strafeSwitchTicks, " ticks",
+                        v -> cfg.movement.strafeSwitchTicks = (int) v);
+                slider(kit, "Stuck timeout", 5, 80, 1, cfg.movement.stuckTicks, " ticks",
+                        v -> cfg.movement.stuckTicks = (int) v);
+                slider(kit, "Path budget", 100, 3000, 50, cfg.movement.pathMaxNodes, " nodes",
+                        v -> cfg.movement.pathMaxNodes = (int) v);
+                toggle(kit, "Sprint", () -> cfg.movement.sprint, v -> cfg.movement.sprint = v);
+                toggle(kit, "Strafe", () -> cfg.movement.strafing, v -> cfg.movement.strafing = v);
+                toggle(kit, "Jump obstacles", () -> cfg.movement.jumpForObstacles,
                         v -> cfg.movement.jumpForObstacles = v);
-                y = toggle(kit, x, y, w, "Avoid hazards", () -> cfg.movement.avoidHazards,
+                toggle(kit, "Avoid hazards", () -> cfg.movement.avoidHazards,
                         v -> cfg.movement.avoidHazards = v);
-                y = toggle(kit, x, y, w, "Avoid edges", () -> cfg.movement.avoidEdges, v -> cfg.movement.avoidEdges = v);
-                y = toggle(kit, x, y, w, "Water fall save", () -> cfg.movement.fallSaveWater,
+                toggle(kit, "Avoid edges", () -> cfg.movement.avoidEdges, v -> cfg.movement.avoidEdges = v);
+                toggle(kit, "Water fall save", () -> cfg.movement.fallSaveWater,
                         v -> cfg.movement.fallSaveWater = v);
             }
             case 3 -> {
-                slider(kit, x, y, w, "Block budget", 0, 128, 1, cfg.placement.blockBudget, " blocks",
-                        v -> cfg.placement.blockBudget = (int) v); y += 20;
-                y = toggle(kit, x, y, w, "Allow blocks", () -> cfg.placement.allowBlocks, v -> cfg.placement.allowBlocks = v);
-                y = toggle(kit, x, y, w, "Allow cobwebs", () -> cfg.placement.allowCobweb, v -> cfg.placement.allowCobweb = v);
-                y = toggle(kit, x, y, w, "Allow water", () -> cfg.placement.allowWater, v -> cfg.placement.allowWater = v);
-                y = toggle(kit, x, y, w, "Allow lava (experimental)", () -> cfg.placement.allowLava,
+                slider(kit, "Block budget", 0, 128, 1, cfg.placement.blockBudget, " blocks",
+                        v -> cfg.placement.blockBudget = (int) v);
+                toggle(kit, "Allow blocks", () -> cfg.placement.allowBlocks, v -> cfg.placement.allowBlocks = v);
+                toggle(kit, "Allow cobwebs", () -> cfg.placement.allowCobweb, v -> cfg.placement.allowCobweb = v);
+                toggle(kit, "Allow water", () -> cfg.placement.allowWater, v -> cfg.placement.allowWater = v);
+                toggle(kit, "Allow lava (experimental)", () -> cfg.placement.allowLava,
                         v -> cfg.placement.allowLava = v);
-                y = toggle(kit, x, y, w, "Allow trapdoors (experimental)", () -> cfg.placement.allowTrapdoor,
+                toggle(kit, "Allow trapdoors (experimental)", () -> cfg.placement.allowTrapdoor,
                         v -> cfg.placement.allowTrapdoor = v);
-                y = toggle(kit, x, y, w, "Self-web to heal (experimental)", () -> cfg.placement.cobwebSelfHeal,
+                toggle(kit, "Self-web to heal (experimental)", () -> cfg.placement.cobwebSelfHeal,
                         v -> cfg.placement.cobwebSelfHeal = v);
-                y = toggle(kit, x, y, w, "Avoid self-trapping", () -> cfg.placement.avoidSelfTrap,
+                toggle(kit, "Avoid self-trapping", () -> cfg.placement.avoidSelfTrap,
                         v -> cfg.placement.avoidSelfTrap = v);
-                notes.add(new Note(x, y + 6,
+                notes.add(new Note(cursorX, cursorY + 6,
                         "Lava, trapdoors and self-webbing are off by default and marked experimental.",
                         Theme.WARN));
             }
             case 4 -> {
-                slider(kit, x, y, w, "Heal at", 2, 20, 1, cfg.healing.healAtHealth, " hp",
-                        v -> cfg.healing.healAtHealth = v); y += 18;
-                slider(kit, x, y, w, "Emergency heal", 1, 12, 1, cfg.healing.emergencyHealth, " hp",
-                        v -> cfg.healing.emergencyHealth = v); y += 18;
-                slider(kit, x, y, w, "Safe heal distance", 2, 16, 0.5, cfg.healing.safeHealDistance, " blocks",
-                        v -> cfg.healing.safeHealDistance = v); y += 18;
-                slider(kit, x, y, w, "Food threshold", 0, 20, 1, cfg.healing.foodHungerThreshold, "",
-                        v -> cfg.healing.foodHungerThreshold = (int) v); y += 20;
-                y = toggle(kit, x, y, w, "Automatic healing", () -> cfg.healing.enabled, v -> cfg.healing.enabled = v);
-                y = toggle(kit, x, y, w, "Cover before potions", () -> cfg.healing.requireCoverForLongHeal,
+                slider(kit, "Heal at", 2, 20, 1, cfg.healing.healAtHealth, " hp",
+                        v -> cfg.healing.healAtHealth = v);
+                slider(kit, "Emergency heal", 1, 12, 1, cfg.healing.emergencyHealth, " hp",
+                        v -> cfg.healing.emergencyHealth = v);
+                slider(kit, "Safe heal distance", 2, 16, 0.5, cfg.healing.safeHealDistance, " blocks",
+                        v -> cfg.healing.safeHealDistance = v);
+                slider(kit, "Food threshold", 0, 20, 1, cfg.healing.foodHungerThreshold, "",
+                        v -> cfg.healing.foodHungerThreshold = (int) v);
+                toggle(kit, "Automatic healing", () -> cfg.healing.enabled, v -> cfg.healing.enabled = v);
+                toggle(kit, "Cover before potions", () -> cfg.healing.requireCoverForLongHeal,
                         v -> cfg.healing.requireCoverForLongHeal = v);
-                y = toggle(kit, x, y, w, "Auto-equip armour", () -> cfg.inventory.autoEquipArmour,
+                toggle(kit, "Auto-equip armour", () -> cfg.inventory.autoEquipArmour,
                         v -> cfg.inventory.autoEquipArmour = v);
             }
             case 5 -> {
-                slider(kit, x, y, w, "Stop looting below", 2, 20, 1, cfg.looting.minHealthToLoot, " hp",
-                        v -> cfg.looting.minHealthToLoot = v); y += 18;
-                slider(kit, x, y, w, "Pickup radius", 1, 12, 0.5, cfg.looting.maxPickupDistance, " blocks",
-                        v -> cfg.looting.maxPickupDistance = v); y += 20;
-                y = toggle(kit, x, y, w, "Loot ground items", () -> cfg.looting.enabled, v -> cfg.looting.enabled = v);
-                y = toggle(kit, x, y, w, "Stop when damaged", () -> cfg.looting.interruptOnDamage,
+                slider(kit, "Stop looting below", 2, 20, 1, cfg.looting.minHealthToLoot, " hp",
+                        v -> cfg.looting.minHealthToLoot = v);
+                slider(kit, "Pickup radius", 1, 12, 0.5, cfg.looting.maxPickupDistance, " blocks",
+                        v -> cfg.looting.maxPickupDistance = v);
+                toggle(kit, "Loot ground items", () -> cfg.looting.enabled, v -> cfg.looting.enabled = v);
+                toggle(kit, "Stop when damaged", () -> cfg.looting.interruptOnDamage,
                         v -> cfg.looting.interruptOnDamage = v);
-                y = toggle(kit, x, y, w, "Allow item drops", () -> cfg.inventory.allowDrops, v -> cfg.inventory.allowDrops = v);
-                y = toggle(kit, x, y, w, "Inventory use during combat", () -> cfg.inventory.interactDuringCombat,
+                toggle(kit, "Allow item drops", () -> cfg.inventory.allowDrops, v -> cfg.inventory.allowDrops = v);
+                toggle(kit, "Inventory use during combat", () -> cfg.inventory.interactDuringCombat,
                         v -> cfg.inventory.interactDuringCombat = v);
             }
             case 6 -> {
                 for (PvpConfig.KitProfile profile : KitRegistry.all()) {
-                    Control c = Control.button(x, y, w, 15,
+                    Control c = Control.button(cursorX, cursorY, cursorW, 15,
                             (cfg.kit.active.equals(profile.id) ? "* " : "") + profile.name,
                             profile.support == PvpConfig.Support.VERIFIED ? Control.Style.NEUTRAL
                                     : profile.support == PvpConfig.Support.EXPERIMENTAL ? Control.Style.GHOST
@@ -165,57 +165,55 @@ public final class SettingsSurface {
                                 ScreenRegistry.refresh();
                             }).hint(profile.notes);
                     kit.add(c);
-                    y += 17;
+                    place(17);
                 }
-                notes.add(new Note(x, y + 4, "Support: verified / experimental / unsupported. Only verified kits rely", Theme.TEXT_FAINT));
-                notes.add(new Note(x, y + 15, "on mechanics this build was written against.", Theme.TEXT_FAINT));
+                notes.add(new Note(cursorX, cursorY + 4, "Support: verified / experimental / unsupported. Only verified kits rely", Theme.TEXT_FAINT));
+                notes.add(new Note(cursorX, cursorY + 15, "on mechanics this build was written against.", Theme.TEXT_FAINT));
             }
             case 7 -> {
-                y = toggle(kit, x, y, w, "I acknowledge my server's rules", () -> cfg.safety.rulesAcknowledged,
-                        v -> cfg.safety.rulesAcknowledged = v);
-                y = toggle(kit, x, y, w, "Stop on death", () -> cfg.safety.stopOnDeath, v -> cfg.safety.stopOnDeath = v);
-                y = toggle(kit, x, y, w, "Stop on disconnect", () -> cfg.safety.stopOnDisconnect,
+                toggle(kit, "Stop on death", () -> cfg.safety.stopOnDeath, v -> cfg.safety.stopOnDeath = v);
+                toggle(kit, "Stop on disconnect", () -> cfg.safety.stopOnDisconnect,
                         v -> cfg.safety.stopOnDisconnect = v);
-                y = toggle(kit, x, y, w, "Stop on dimension change", () -> cfg.safety.stopOnDimensionChange,
+                toggle(kit, "Stop on dimension change", () -> cfg.safety.stopOnDimensionChange,
                         v -> cfg.safety.stopOnDimensionChange = v);
-                y = toggle(kit, x, y, w, "Stop when a screen opens", () -> cfg.safety.stopOnScreenOpen,
+                toggle(kit, "Stop when a screen opens", () -> cfg.safety.stopOnScreenOpen,
                         v -> cfg.safety.stopOnScreenOpen = v);
-                y = toggle(kit, x, y, w, "Visible active indicator", () -> cfg.safety.visibleIndicator,
+                toggle(kit, "Visible active indicator", () -> cfg.safety.visibleIndicator,
                         v -> cfg.safety.visibleIndicator = v);
-                notes.add(new Note(x, y + 6, "The AI will not start until the rules acknowledgement is ticked.", Theme.WARN));
             }
             case 8 -> {
-                slider(kit, x, y, w, "Imitation blend", 0, 1, 0.05, cfg.learning.imitationBlend, "",
-                        v -> cfg.learning.imitationBlend = v); y += 20;
-                y = toggle(kit, x, y, w, "Enable learning features", () -> cfg.learning.enabled, v -> cfg.learning.enabled = v);
-                y = toggle(kit, x, y, w, "I consent to recording", () -> cfg.learning.recordingConsent,
+                slider(kit, "Imitation blend", 0, 1, 0.05, cfg.learning.imitationBlend, "",
+                        v -> cfg.learning.imitationBlend = v);
+                toggle(kit, "Enable learning features", () -> cfg.learning.enabled, v -> cfg.learning.enabled = v);
+                toggle(kit, "I consent to recording", () -> cfg.learning.recordingConsent,
                         v -> cfg.learning.recordingConsent = v);
-                y = toggle(kit, x, y, w, "Record while running", () -> cfg.learning.recordDemonstrations,
+                toggle(kit, "Record while running", () -> cfg.learning.recordDemonstrations,
                         v -> cfg.learning.recordDemonstrations = v);
-                y = toggle(kit, x, y, w, "Fall back to rules", () -> cfg.learning.fallbackToRules,
+                toggle(kit, "Fall back to rules", () -> cfg.learning.fallbackToRules,
                         v -> cfg.learning.fallbackToRules = v);
-                kit.add(Control.button(x, y + 4, w, 16, "Delete recordings", Control.Style.DANGER, c -> {
+                kit.add(Control.button(cursorX, cursorY, cursorW, 16, "Delete recordings", Control.Style.DANGER, c -> {
                     PvpAiClient ai = PvpAiClient.get();
                     if (ai != null) ai.recorder().deleteAll();
                 }));
-                y += 22;
-                kit.add(Control.button(x, y + 4, w, 16, "Reload config from disk", Control.Style.NEUTRAL, c -> {
+                place(20);
+                kit.add(Control.button(cursorX, cursorY, cursorW, 16, "Reload config from disk", Control.Style.NEUTRAL, c -> {
                     PvpAiClient ai = PvpAiClient.get();
                     if (ai != null) ai.reloadConfig();
                     ScreenRegistry.refresh();
                 }));
+                place(20);
             }
             default -> {
-                y = toggle(kit, x, y, w, "Server allows automation", () -> cfg.server.automationAllowed,
+                toggle(kit, "Server allows automation", () -> cfg.server.automationAllowed,
                         v -> cfg.server.automationAllowed = v);
-                y = toggle(kit, x, y, w, "Server allows block placement", () -> cfg.server.blockPlacementAllowed,
+                toggle(kit, "Server allows block placement", () -> cfg.server.blockPlacementAllowed,
                         v -> cfg.server.blockPlacementAllowed = v);
-                y = toggle(kit, x, y, w, "Server allows explosives", () -> cfg.server.explosivesAllowed,
+                toggle(kit, "Server allows explosives", () -> cfg.server.explosivesAllowed,
                         v -> cfg.server.explosivesAllowed = v);
-                y = toggle(kit, x, y, w, "Server allows inventory access", () -> cfg.server.inventoryAllowedInCombat,
+                toggle(kit, "Server allows inventory access", () -> cfg.server.inventoryAllowedInCombat,
                         v -> cfg.server.inventoryAllowedInCombat = v);
-                notes.add(new Note(x, y + 6, "These are your declarations about the server, not automatic detection.", Theme.TEXT_FAINT));
-                notes.add(new Note(x, y + 17, "If in doubt, leave automation disallowed: the AI will refuse to start.", Theme.WARN));
+                notes.add(new Note(cursorX, cursorY + 6, "These are your declarations about the server, not automatic detection.", Theme.TEXT_FAINT));
+                notes.add(new Note(cursorX, cursorY + 17, "If in doubt, leave automation disallowed: the AI will refuse to start.", Theme.WARN));
             }
         }
 
@@ -231,20 +229,47 @@ public final class SettingsSurface {
         });
     }
 
-    private static void slider(WidgetKit kit, int x, int y, int w, String label, double min, double max,
-                               double step, double value, String suffix, java.util.function.DoubleConsumer setter) {
-        kit.add(Control.slider(x, y, w, label, min, max, step, value, suffix, v -> {
-            setter.accept(v);
-            ConfigManager.save();
-        }));
+    // ---------------------------------------------------------------- layout cursor
+    //
+    // Every control is placed through these, so a tab that is taller than the panel wraps into a
+    // second column instead of running off the bottom edge and becoming unreachable.
+
+    private static int cursorX, cursorY, cursorW, columnTop, columnBottom, column;
+
+    private static void beginLayout(int panelX, int top, int panelW, int bottom) {
+        columnTop = top;
+        columnBottom = bottom;
+        column = 0;
+        cursorX = panelX;
+        cursorY = top;
+        cursorW = Math.max(150, (panelW - 16) / 2 - 12);
     }
 
-    private static int toggle(WidgetKit kit, int x, int y, int w, String label,
-                              java.util.function.BooleanSupplier state, java.util.function.Consumer<Boolean> setter) {
-        kit.add(Control.toggle(x, y, w, label, state, v -> {
+    /** Places the next control, wrapping to the second column when this one is full. */
+    private static void place(int height) {
+        cursorY += height;
+        if (cursorY + 16 > columnBottom && column == 0) {
+            column = 1;
+            cursorY = columnTop;
+            cursorX += cursorW + 28;
+        }
+    }
+
+    private static void slider(WidgetKit kit, String label, double min, double max,
+                               double step, double value, String suffix, java.util.function.DoubleConsumer setter) {
+        kit.add(Control.slider(cursorX, cursorY, cursorW, label, min, max, step, value, suffix, v -> {
             setter.accept(v);
             ConfigManager.save();
         }));
-        return y + 18;
+        place(18);
+    }
+
+    private static void toggle(WidgetKit kit, String label,
+                               java.util.function.BooleanSupplier state, java.util.function.Consumer<Boolean> setter) {
+        kit.add(Control.toggle(cursorX, cursorY, cursorW, label, state, v -> {
+            setter.accept(v);
+            ConfigManager.save();
+        }));
+        place(18);
     }
 }

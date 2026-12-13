@@ -148,7 +148,6 @@ public final class Duel {
         java.util.Random random = new java.util.Random(seed);
         PvpConfig cfg = new PvpConfig();
         // The duel is a fair test: the AI gets no settings a player could not use.
-        cfg.safety.rulesAcknowledged = true;
         cfg.server.automationAllowed = true;
         cfg.combat.shieldUse = useShield;
 

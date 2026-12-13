@@ -73,8 +73,22 @@ public final class WidgetKit {
         Draw.panel(g, 0, 0, Draw.screenWidth(g), Draw.screenHeight(g), Theme.SCRIM);
         drawChrome(g);
         if (background != null) background.paint(g, mouseX, mouseY);
+        // Scissor to the panel: a control that does not fit (small window, large GUI scale) used to
+        // be drawn outside the panel's border and still respond to clicks, which looks like a
+        // broken button floating in the world.
+        g.enableScissor(x, y, x + w, y + h);
         for (Control c : controls) drawControl(g, c, mouseX, mouseY);
+        g.disableScissor();
         if (foreground != null) foreground.paint(g, mouseX, mouseY);
+    }
+
+    /** Number of controls that do not fit in the panel, so the UI can say so instead of hiding them. */
+    public int clippedControls() {
+        int n = 0;
+        for (Control c : controls) {
+            if (c.y + c.h > y + h || c.x + c.w > x + w) n++;
+        }
+        return n;
     }
 
     private void drawChrome(GuiGraphicsExtractor g) {

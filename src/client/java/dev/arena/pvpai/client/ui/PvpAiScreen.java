@@ -22,6 +22,8 @@ import net.minecraft.network.chat.Component;
 public final class PvpAiScreen extends Screen {
 
     private boolean settings;
+    private int lastWidth = -1;
+    private int lastHeight = -1;
     private final WidgetKit kit;
 
     private PvpAiScreen(Component title, boolean settings, WidgetKit kit) {
@@ -54,6 +56,8 @@ public final class PvpAiScreen extends Screen {
 
     /** The layout function. Called from {@link #init()} and again after a resize. */
     private void layout() {
+        lastWidth = width;
+        lastHeight = height;
         kit.screen = this;
         kit.controls().clear();
         if (settings) SettingsSurface.build(kit, width, height);
@@ -110,7 +114,14 @@ public final class PvpAiScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
-        layout();
+        // Only when the screen size actually changed. Rebuilding unconditionally every tick made
+        // the panel re-create its controls sixty times a second, which threw away any drag in
+        // progress and made the whole surface feel unresponsive.
+        if (width != lastWidth || height != lastHeight) {
+            lastWidth = width;
+            lastHeight = height;
+            layout();
+        }
     }
 
     /**
