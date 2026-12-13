@@ -219,6 +219,7 @@ jobs:
         run: |
           set +e
           bash tools/ci/dump-api.sh > "$RUNNER_TEMP/api.log" 2>&1
+          bash tools/ci/find-screen.sh >> "$RUNNER_TEMP/api.log" 2>&1 || true
           echo "API dump written to $RUNNER_TEMP/api.log ($(wc -l < "$RUNNER_TEMP/api.log") lines)"
 
       # TEMPORARY: posts the API dump on success too, so the UI signatures can be read back while
