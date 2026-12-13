@@ -232,7 +232,7 @@ jobs:
         run: |
           set +e
           {
-            echo '### 26.3: who holds the open screen?'
+            echo '### 26.3 input and screen API'
             echo '```'
             sed -n '/^jar=/,$p' "$RUNNER_TEMP/api.log" | head -c 40000
             echo '```'

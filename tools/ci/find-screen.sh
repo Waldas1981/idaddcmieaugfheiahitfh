@@ -8,17 +8,12 @@ for base in "$HOME/.gradle/caches/fabric-loom" "$HOME/.gradle/caches/modules-2";
   done
 done
 echo "jar=$jar"
-echo
-echo "### net.minecraft.client.MouseHandler"
-javap -classpath "$jar" -p net.minecraft.client.MouseHandler 2>/dev/null | grep -iE "screen|setScreen|private.*Screen" | head -20
-echo
-echo "### every client class with a member whose type is Screen"
-for c in $(unzip -Z1 "$jar" 'net/minecraft/client/*.class' 'net/minecraft/client/*/*.class' 2>/dev/null | sed 's/\.class$//' | sed 's|/|.|g' | grep -v '\$' | head -400); do
-  out=$(javap -classpath "$jar" -p "$c" 2>/dev/null \
-        | grep -E "^  (public|protected|private).*(screens\.Screen[ ;)]|screens\.Screen$)" \
-        | grep -vE "ScreenEffect|DebugScreen|screenEffect" )
-  if [[ -n "$out" ]]; then
-    echo "--- $c"
-    echo "$out" | head -6
-  fi
+for c in net.minecraft.client.input.KeyEvent net.minecraft.client.input.MouseButtonEvent \
+         net.minecraft.client.input.MouseButtonInfo net.minecraft.client.input.InputWithModifiers \
+         net.minecraft.client.input.CharacterEvent net.minecraft.client.gui.components.events.ContainerEventHandler \
+         net.minecraft.client.gui.screens.Screen net.minecraft.network.chat.Component \
+         net.minecraft.client.gui.components.Button\$Builder; do
+  echo
+  echo "### $c"
+  javap -classpath "$jar" -p "$c" 2>/dev/null | grep -vE "^(Compiled from|\}|  static \{)" || echo "(missing)"
 done
