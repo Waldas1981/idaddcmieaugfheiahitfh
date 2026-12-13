@@ -1,7 +1,16 @@
 # Verification notes
 
-Every claim in this project is tagged with how strongly it is supported. Nothing here was tested
-in a running Minecraft client, because none was available while the project was written.
+Every claim in this project is tagged with how strongly it is supported.
+
+**Current status: a real, remapped jar now exists.** `pvpai-0.1.0.jar` (226,970 bytes, 105 classes) is
+built by GitHub Actions against real Minecraft 26.3 and Fabric API and published to the `dev-build`
+pre-release. `./gradlew build` and `./gradlew runSelfTest` both pass on the runner. The jar's
+`fabric.mod.json` is version-expanded, its icon and lang file are present, and the offline test
+harness is correctly excluded from it.
+
+**Nothing has been run inside Minecraft.** The jar compiles and is packaged correctly; no one has
+loaded it, opened the dashboard, or fought with it in a world. That gap is stated here rather than
+hidden behind the green build.
 
 **Update — what has actually been executed since the first draft:**
 
@@ -14,8 +23,9 @@ in a running Minecraft client, because none was available while the project was 
 * The **whole mod**, client layer included, **type-checks with 0 errors** against
   `tools/typecheck/stubs`, a minimal hand-written stand-in for the 26.3 client + Fabric API used by
   this mod.
-* `./gradlew build` was **not** run: this environment has no access to Mojang's or Fabric's Maven
-  repositories, so no Minecraft jar was ever downloaded. No `.jar` was produced.
+* `./gradlew build` now **runs in CI**, which can reach Maven: it compiles and remaps against real
+  Minecraft 26.3 and publishes the jar. It cannot run in the authoring sandbox, which has no JDK and
+  cannot reach Maven, Mojang or Gradle's distribution host.
 * Nothing was run inside Minecraft.
 
 Legend:
@@ -159,6 +169,28 @@ point at the target because it was taken from the first step of an A* route inst
 
 ---
 
+## 6. The 26.3 signature fixes
+
+Compiling against the real game (section 8) found six API changes that the stub harness had been
+papering over. They are listed here because they are the most useful thing in this document for
+anyone porting a mod to 26.3:
+
+| 26.3 reality | Fix |
+| --- | --- |
+| `KeyMapping` is `(String, InputConstants.Type, int, Category)` | use `InputConstants.Type.KEYBOARD` and `KEY_LBRACKET` / `KEY_RBRACKET` / `KEY_F9`; never import `org.lwjgl.glfw` (runtime-only, not on the compile classpath) |
+| `Minecraft` has no public `screen` and no `setScreen(Screen)` | `setScreenAndShow` exists; screen access is reflective in `Compat` |
+| `Screen.clearWidgets()` is `protected` | call it reflectively, and treat failure as a no-op |
+| `ChatScreen` is `(String, boolean)` | resolve the constructor reflectively |
+| `Options.hideGui` is gone | resolve HUD visibility reflectively |
+| `LivingEntity.swing(hand)` became `swing(InteractionHand, SwingAnimation, boolean)` | `Compat.swingArm` resolves the enum by name and falls back to not swinging |
+
+Each is behind one small `Compat` method, so a future rename touches one file. The trade is
+deliberate: reflection is slower than a direct call, but these are per-keypress, per-screen and
+per-arm-swing operations, not per-tick ones, and a renamed getter should cost an animation rather
+than a crash.
+
+---
+
 ## 7. Duel benchmark
 
 `src/main/java/dev/arena/pvpai/dev/Duel.java` is a second model, separate from the sparring match:
@@ -256,7 +288,50 @@ found by reading the code, and all of them are now pinned by a test.
 
 ---
 
-## 8. Reproducing all of it
+## 8. What CI proved, and what it caught
+
+The build cannot be run in the authoring sandbox, so a GitHub Actions workflow
+(`.github/workflows/build.yml`) does it instead: a `verify` job runs the offline checks, and a
+`build` job runs `./gradlew build` against real Minecraft 26.3, publishes the jar to a rolling
+`dev-build` pre-release, downloads it back and prints its contents.
+
+**The first runs failed, and they were right to.** Everything below was invisible to the stub
+harness:
+
+| Real 26.3 API | What the mod assumed | Why the stubs missed it |
+| --- | --- | --- |
+| `InputConstants.KEY_LBRACKET` / `KEY_RBRACKET`; `Type.KEYBOARD` | `KEY_LEFTBRACKET` / `KEY_RIGHTBRACKET`; `Type.KEYSYM` | the stub invented them |
+| no public `Minecraft.screen`, no `setScreen(Screen)` | a settable `screen` field | the stub declared one |
+| `Screen.clearWidgets()` is `protected` | `public` | the stub made it public |
+| `ChatScreen(String, boolean)` | `ChatScreen(String)` | the stub had the old shape |
+| `Options.hideGui` is gone | a public boolean field | the stub declared it |
+| `LivingEntity.swing(InteractionHand, SwingAnimation, boolean)` | `swing(hand)` | the stub had the old shape |
+| LWJGL `GLFW` is not on the compile classpath | imported for key codes | not modelled at all |
+
+The lesson is recorded in the stubs themselves: a type-check harness more permissive than reality
+is worse than no harness, because it converts "does not compile" into "passes the tests". The stubs
+have been corrected against `javap` output from the actual resolved jar, and there is now a CI step
+(`tools/ci/dump-api.sh`) that prints the real API whenever the build fails.
+
+### How the jar was verified
+
+The published jar is downloaded back on the runner and inspected, because release assets are served
+from a host the authoring sandbox cannot reach. As shipped:
+
+* 105 classes, 129 entries, 226,970 bytes
+* `fabric.mod.json` with `"version": "0.1.0"` (the `${version}` placeholder resolved)
+* `assets/pvpai/icon.png` (128x128 PNG) and `assets/pvpai/lang/en_us.json` present
+* the `dev.arena.pvpai.dev` harness **absent** — it is excluded from the jar but kept in the source
+  set, which is what the offline tests and `runSelfTest` need
+
+### What is still untested
+
+Loading the mod in Minecraft. Nothing in this document is a claim about in-game behaviour; it is a
+claim about what compiles, what the models measure, and what the jar contains.
+
+---
+
+## 9. Reproducing all of it
 
 ```bash
 export ECJ_JAR=/path/to/ecj.jar          # any Java 25 capable Eclipse batch compiler
@@ -279,7 +354,7 @@ assertions that do belong in the suite live in `SelfTest.duelBenchmark()` and
 
 ---
 
-## 6. Sources consulted
+## 10. Sources consulted
 
 Primary sources read directly:
 

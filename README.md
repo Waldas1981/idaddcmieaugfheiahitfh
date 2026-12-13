@@ -32,9 +32,9 @@ This table is the honest summary. The full matrix with sources and reasoning is 
 | Area | State |
 | --- | --- |
 | Compile the AI core (real compiler) | **Verified.** 41 files compile with zero errors under `ecj` at source/target 25. |
-| Compile the whole mod (core + client) | **Verified against a stub of the 26.3 API** built from Fabric's `26.3` branch and Yarn mappings — zero errors. Not yet compiled against real Minecraft jars. |
+| Compile the whole mod (core + client) | **Verified against real Minecraft 26.3** in CI, and locally against the corrected stub set. |
 | Self tests | **Verified: 93 / 93 pass**, including a 400-tick sparring match and the duel benchmark assertions. |
-| `./gradlew build` producing a jar | **Not run.** Needs Maven access to Mojang/Fabric repos, which this environment does not have. |
+| `./gradlew build` producing a jar | **Verified in CI.** GitHub Actions builds it against real Minecraft 26.3 and publishes `pvpai-0.1.0.jar` to the [dev-build pre-release](https://github.com/Waldas1981/idaddcmieaugfheiahitfh/releases/tag/dev-build). 105 classes, `fabric.mod.json` version expanded, test harness excluded. |
 | Dependency versions (MC 26.3, Loader 0.20.1, Fabric API 0.169.0+26.3, Loom 1.19-SNAPSHOT, Java 25) | **Verified** against `meta.fabricmc.net` and Fabric's official `26.3` example-mod branch. |
 | AI decision core (observation → threat → goal → intent) | **Implemented and exercised** by dependency-free self tests (`./gradlew runSelfTest`). |
 | Combat timing, cooldowns, crits, sprint knockback, shield break | **Implemented**; the rules are vanilla and documented, the *execution* is untested in a live game here. |
@@ -45,7 +45,7 @@ This table is the honest summary. The full matrix with sources and reasoning is 
 | Dashboard, settings, HUD, activity log | **Implemented** as widget surfaces hosted on vanilla screens. |
 | Imitation learning | **Optional and untrained.** The recorder and the trainer exist; no model ships, and the UI says so. |
 | Run in Minecraft | **Not tested.** No game client was available in the authoring environment. |
-| Real jar | **Not produced.** The stub harness compiles the sources; only Gradle can produce the remapped jar. |
+| Real jar | **Produced.** `pvpai-0.1.0.jar`, built and published by CI on every push. |
 
 ### Does it actually win?
 
@@ -74,30 +74,37 @@ worse — not as a promise about your server.
 
 ## Build status (read this before reporting a bug)
 
-The authoring environment had network access to GitHub, PyPI and npm only — **not** to
-`maven.fabricmc.net`, `libraries.minecraft.net`, `services.gradle.org` or `repo1.maven.org`. So
-Minecraft and Fabric API jars could not be downloaded, and `./gradlew build` could not be run.
+The sandbox this was written in can reach GitHub, npm and PyPI only — **not**
+`maven.fabricmc.net`, `libraries.minecraft.net`, `services.gradle.org` or `repo1.maven.org`. It also
+has no JDK, only a Java runtime. So Gradle and Loom cannot run there. That is a fact about the
+sandbox, not about the project.
 
-What was done instead, and what you can reproduce:
+**What runs where:**
 
-* The **AI core** (`src/main`, 41 files, no Minecraft types) is compiled with a real Java 25
-  compiler: **0 errors**, and its tests **run: 93/93 pass**.
-* The **whole mod**, client layer included, is compiled against `tools/typecheck/stubs` — minimal
-  stand-ins for exactly the 26.3/Fabric API the mod calls, written from Fabric's `26.3` branch
-  sources: **0 errors**. This catches typos, wrong imports and signature drift; it cannot prove the
-  real game agrees with a stub.
-* Nothing was run inside Minecraft. Frame timings, key behaviour and the look of the UI are
-  **untested in-game**.
+* **Locally (sandbox):** the AI core compiles with a real Java 25 compiler and its tests run
+  (`tools/typecheck/scripts/*.sh`). The whole mod type-checks against `tools/typecheck/stubs`,
+  which have been corrected against the real 26.3 jar via `javap` after they were caught lying.
+* **In CI (GitHub Actions, `.github/workflows/build.yml`):** `./gradlew build` against real
+  Minecraft 26.3 and Fabric API, `runSelfTest` through Gradle's classpath, and a download-back
+  inspection of the published jar. All green.
 
 ```bash
 # verify like the author did, with only a JDK 25 + an ECJ jar
 tools/typecheck/scripts/typecheck.sh core   # real compile of the AI core
+tools/typecheck/scripts/typecheck.sh all    # whole mod against tools/typecheck/stubs
 tools/typecheck/scripts/selftest.sh         # compile + run the core tests (93 assertions)
 tools/typecheck/scripts/duel.sh             # the duel benchmark tables
-tools/typecheck/scripts/typecheck.sh all    # whole mod against tools/typecheck/stubs
 ```
 
-To build a real jar, on any machine with JDK 25 and normal network access:
+### The honest limit that is left
+
+**Nothing has been run inside Minecraft.** The mod compiles against the real game and the jar is
+correctly packaged, but no one has loaded it, pressed `[`, watched the dashboard draw, or fought
+with it in a world. Everything below about behaviour is from the dependency-free models, not from
+the game. If something looks wrong on screen, that is the untested part, and it is untested on
+purpose rather than quietly assumed to work.
+
+To build the jar yourself, on any machine with JDK 25 and normal network access:
 
 ```bash
 ./gradlew runSelfTest         # dependency-free tests for the AI core
