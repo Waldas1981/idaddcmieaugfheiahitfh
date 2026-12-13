@@ -202,11 +202,16 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          mkdir -p inspect
+          rm -rf inspect && mkdir -p inspect
+          # Pin the pattern to the version being built. The release accumulates every past jar, so a
+          # wildcard downloaded all of them and this step inspected whichever one ls listed first -
+          # it spent several versions verifying an artefact two releases old.
+          version=$(sed -n 's/^mod_version=//p' gradle.properties)
+          pattern="pvpai-${version}.jar"
           # The asset is replaced by this same workflow moments earlier, so a download can race the
           # upload. Retry before treating it as a real problem.
           for attempt in 1 2 3; do
-            if gh release download dev-build -p 'pvpai-*.jar' -D inspect --clobber; then break; fi
+            if gh release download dev-build -p "$pattern" -D inspect --clobber; then break; fi
             echo "::warning::release download failed (attempt $attempt); retrying"
             sleep 10
           done
