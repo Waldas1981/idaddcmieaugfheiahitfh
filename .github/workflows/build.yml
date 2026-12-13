@@ -91,7 +91,21 @@ jobs:
         # how a broken compile was reported as a green build step once already.
         run: |
           set -o pipefail
-          ./gradlew build --stacktrace --no-daemon 2>&1 | tee "$RUNNER_TEMP/build.log"
+          # Maven Central rate-limits shared runner egress (HTTP 429). None of the dependencies
+          # change between attempts, so retrying is safe and is the difference between a real
+          # compile error and a flaky pipeline.
+          for attempt in 1 2 3; do
+            if ./gradlew build --stacktrace --no-daemon 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+              exit 0
+            fi
+            if grep -qE 'status code 429|Too Many Requests|Could not GET|Connection reset' "$RUNNER_TEMP/build.log"; then
+              echo "::warning::dependency resolution was rate-limited (attempt $attempt); retrying"
+              sleep $((attempt * 45))
+              continue
+            fi
+            exit 1
+          done
+          exit 1
 
       # The jar is uploaded before the extra Gradle test run, so a failing test never costs you the
       # artefact. The verify job already runs the same tests on a clean JDK; this run exists to
