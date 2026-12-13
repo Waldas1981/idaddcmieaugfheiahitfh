@@ -1,9 +1,9 @@
-# Arena PvP AI 0.2.0
+# Arena PvP AI 0.3.0
 
 A client-side PvP assistant for **Minecraft 26.3** (Fabric). Download the jar below and drop it in
 `.minecraft/mods`.
 
-- **File:** `pvpai-0.2.0.jar`
+- **File:** `pvpai-0.3.0.jar`
 - **SHA-256:** printed by the build for each artefact; the release asset is the verified one
 - **Build:** commit `27132c6`, by GitHub Actions against real Minecraft 26.3 + Fabric API
 
@@ -45,9 +45,24 @@ anti-cheat, and interacts only through the same key mappings a player uses.
 No bot programmed this way is unbeatable, and none of the numbers in `docs/VERIFICATION.md` are a
 claim that it is.
 
+## What changed in 0.3.0
+
+The whole interface was rebuilt on **vanilla `Button` widgets** instead of this mod's own
+hit-testing. That hand-rolled layer had to agree with drawing, GUI scale, panel origin and the
+scissor at once; when it did not, every button silently did nothing, which is what happened three
+times. Now the game dispatches every click, so there is no hit-testing of ours left to be wrong.
+
+- Every control is a real button: `init()` clears and re-registers them, so nothing stacks.
+- Toggles and numbers show their current value in the label and write the real setting on click.
+- Start / Stop / **EMERGENCY STOP** are always present; Stop releases all held inputs.
+- The action buttons now do real work through the same input path as the AI: approach a target for
+  a bounded burst, scan the inventory, use healing, place a block. Each says why if it cannot.
+- No acknowledgement step. `[` opens the panel and is rebindable in Options → Controls → PvP AI.
+
 ## Known gaps
 
-- Untested in game (see above).
+- Untested in game (see above). The panel's lifecycle logs to the game log so a failure can be
+  identified: `panel opened`, `panel rendering`, and `panel received a click`.
 - Shield behaviour, crit timing and trap placement are modelled from vanilla mechanics, not verified
   against a live client.
 - The duel benchmark is a scripted opponent, not a human.
