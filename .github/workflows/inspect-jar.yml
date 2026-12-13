@@ -1,0 +1,46 @@
+name: inspect-jar
+on: workflow_dispatch
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Download the published jar and inspect it
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh release download dev-build -p "pvpai-0.1.0.jar" -D out
+          {
+            echo '### jar inspection'
+            echo
+            echo "size: $(stat -c%s out/pvpai-0.1.0.jar) bytes"
+            echo "sha256: $(sha256sum out/pvpai-0.1.0.jar | cut -d' ' -f1)"
+            echo
+            echo '**fabric.mod.json (as shipped, version expanded):**'
+            echo '```json'
+            unzip -p out/pvpai-0.1.0.jar fabric.mod.json
+            echo '```'
+            echo
+            echo '**Top-level entries:**'
+            echo '```'
+            unzip -l out/pvpai-0.1.0.jar | head -40
+            echo '```'
+            echo
+            echo "class count: $(unzip -l out/pvpai-0.1.0.jar | grep -c '\.class$')"
+            echo "harness classes that should NOT be present (dev/arena/pvpai/dev): $(unzip -l out/pvpai-0.1.0.jar | grep -c 'pvpai/dev/' || true)"
+            echo
+            echo '**Entries in dev/arena/pvpai/dev (expect none):**'
+            echo '```'
+            unzip -l out/pvpai-0.1.0.jar | grep 'pvpai/dev/' || echo '(none - harness correctly excluded)'
+            echo '```'
+          } > report.md
+          echo "REPORT_BEGIN"; cat report.md
+      - name: Post the inspection to the pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/report.sh report.md
