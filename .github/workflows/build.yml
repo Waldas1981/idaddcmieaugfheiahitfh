@@ -14,8 +14,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pull-requests: write
+  contents: write      # the build job publishes the jar to the dev-build pre-release
+  pull-requests: write # CI posts its own failure output back as a PR comment
 
 env:
   # The sandbox this project was written in cannot reach Maven, so the only way to see a Gradle
@@ -88,8 +88,10 @@ jobs:
         run: chmod +x ./gradlew
       - name: Build
         run: ./gradlew build --stacktrace --no-daemon 2>&1 | tee "$RUNNER_TEMP/build.log"
-      - name: Run the self tests through Gradle too
-        run: ./gradlew runSelfTest --no-daemon
+
+      # The jar is uploaded before the extra Gradle test run, so a failing test never costs you the
+      # artefact. The verify job already runs the same tests on a clean JDK; this run exists to
+      # prove they also work through Gradle's classpath.
       - name: Upload the jar
         uses: actions/upload-artifact@v7
         with:
@@ -98,6 +100,24 @@ jobs:
             build/libs/*.jar
             !build/libs/*-sources.jar
           if-no-files-found: error
+
+      - name: Publish the jar to the rolling pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag=dev-build
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" \
+            --prerelease --title "Development build" --target "arena/a46e114b-idaddcmieaugfheiahitfh" \
+            --notes "Built automatically from every push. Not a release; no warranty."
+          for f in build/libs/*.jar; do
+            case "$f" in *-sources.jar) continue;; esac
+            gh release upload "$tag" "$f" --clobber
+          done
+
+      - name: Run the self tests through Gradle too
+        run: ./gradlew runSelfTest --no-daemon --stacktrace 2>&1 | tee -a "$RUNNER_TEMP/build.log"
+
       - name: Report the failure back to the pull request
         if: failure()
         run: |
