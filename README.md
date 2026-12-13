@@ -119,6 +119,20 @@ that is a harness problem, not a mod problem — those files never ship.
 
 ---
 
+## Get the jar
+
+**[Download `pvpai-0.1.0.jar`](https://github.com/Waldas1981/idaddcmieaugfheiahitfh/releases/download/dev-build/pvpai-0.1.0.jar)**
+(226,970 bytes, built by CI against real Minecraft 26.3).
+
+Drop it in `.minecraft/mods` next to Fabric Loader 0.20.1+ and Fabric API for 26.3. It is a
+client-side mod; it does nothing on a server without the client half installed.
+
+The `dev-build` tag is a rolling pre-release that every push overwrites. It is not a stable
+release, and nothing here has been tested by playing the game yet — see
+[Build status](#build-status-read-this-before-reporting-a-bug).
+
+---
+
 ## Install
 
 1. Install **Fabric Loader 0.20.1+** for **Minecraft 26.3**.
