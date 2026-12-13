@@ -124,6 +124,13 @@ jobs:
           set -o pipefail
           ./gradlew runSelfTest --no-daemon --stacktrace 2>&1 | tee -a "$RUNNER_TEMP/build.log"
 
+      - name: Dump the real class APIs
+        if: failure()
+        run: |
+          set +e
+          bash tools/ci/dump-api.sh > "$RUNNER_TEMP/api.log" 2>&1
+          echo "API dump written to $RUNNER_TEMP/api.log ($(wc -l < "$RUNNER_TEMP/api.log") lines)"
+
       - name: Report the failure back to the pull request
         if: failure()
         env:
@@ -143,6 +150,11 @@ jobs:
               echo '**Gradle failure summary:**'
               echo '```'
               grep -E -A12 'What went wrong|FAILURE:|Execution failed' "$RUNNER_TEMP/build.log" | head -c 12000
+              echo '```'
+              echo
+              echo '**Real API of the classes involved (javap, from the resolved jar):**'
+              echo '```'
+              head -c 30000 "$RUNNER_TEMP/api.log"
               echo '```'
             else
               echo 'No build log was produced.'
