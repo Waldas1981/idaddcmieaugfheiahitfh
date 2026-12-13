@@ -32,13 +32,13 @@ public final class KeyBinds {
         // does not put on the compile classpath, so importing it does not build.
         openMenu = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.pvpai.menu", InputConstants.Type.KEYBOARD,
-                InputConstants.KEY_LEFTBRACKET, CATEGORY));
+                InputConstants.KEY_LBRACKET, CATEGORY));
         emergencyStop = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.pvpai.emergency_stop", InputConstants.Type.KEYBOARD,
                 InputConstants.KEY_BACKSPACE, CATEGORY));
         toggleAi = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.pvpai.toggle", InputConstants.Type.KEYBOARD,
-                InputConstants.KEY_RIGHTBRACKET, CATEGORY));
+                InputConstants.KEY_RBRACKET, CATEGORY));
         showOverlay = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.pvpai.overlay", InputConstants.Type.KEYBOARD,
                 InputConstants.KEY_F9, CATEGORY));

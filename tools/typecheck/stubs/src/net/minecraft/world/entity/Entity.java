@@ -23,7 +23,7 @@ public class Entity {
     public boolean isRemoved() { return false; }
     public boolean isSprinting() { return false; }
     public void setSprinting(boolean b) {}
-    public void swing(net.minecraft.world.InteractionHand hand) {}
+    public void swing(net.minecraft.world.InteractionHand hand, SwingAnimation animation, boolean fromServer) {}
     public boolean onGround() { return true; }
     public boolean isInWater() { return false; }
     public boolean isInLava() { return false; }

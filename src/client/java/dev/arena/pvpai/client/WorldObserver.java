@@ -42,7 +42,7 @@ public final class WorldObserver {
         w.inWorld = true;
         w.tickIndex++;
         w.gameTime = p.level().getGameTime();
-        w.dimension = p.level().dimension().location().toString();
+        w.dimension = Compat.dimensionId(p.level());
         w.terrain = terrain;
 
         w.self = readSelf(p, mc);

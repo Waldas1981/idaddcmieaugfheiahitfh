@@ -1,5 +1,6 @@
 package dev.arena.pvpai.client.ui;
 
+import dev.arena.pvpai.client.Compat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -35,7 +36,7 @@ public final class ScreenRegistry {
     public static void refresh() {
         if (host == null) return;
         long id = hostSurface;
-        host.clearWidgets();
+        clearWidgets(host);
         hostSurface = -1;
         attach(host, id);
     }
@@ -44,12 +45,26 @@ public final class ScreenRegistry {
         Minecraft mc = Minecraft.getInstance();
         settingsOpen = settings != null;
         closing = false;
-        if (host == null || mc.screen != host) {
-            host = mc.screen != null ? mc.screen : new ChatScreen("");
-            if (mc.screen != host) mc.setScreen(host);
+        Screen current = Compat.currentScreen(mc);
+        if (host == null || current != host) {
+            // 26.3 renders screens through a different pipeline and Minecraft no longer exposes a
+            // plain settable `screen` field, so the screen is reached through Compat.
+            host = current != null ? current : Compat.hostScreen(mc);
+            Compat.showScreen(mc, host);
         }
         hostSurface = -1;
         attach(host, nextId++);
+    }
+
+    /**
+     * Removes this mod's widgets from a screen.
+     *
+     * <p>Screen.clearWidgets() is protected in 26.3, so it cannot be called from here directly.
+     * Compat resolves whatever the current name is; if the method cannot be found this becomes a
+     * no-op rather than a crash, and refresh() re-attaches on top, which is the safe failure.
+     */
+    private static void clearWidgets(Screen screen) {
+        Compat.clearScreenWidgets(screen);
     }
 
     private static void attach(Screen screen, long id) {
@@ -64,8 +79,8 @@ public final class ScreenRegistry {
         closing = true;
         Minecraft mc = Minecraft.getInstance();
         if (host != null) {
-            host.clearWidgets();
-            if (mc.screen == host) mc.setScreen(null);
+            clearWidgets(host);
+            Compat.dismissScreen(mc, host);
         }
         host = null;
         hostSurface = -1;

@@ -1,5 +1,6 @@
 package dev.arena.pvpai.client.ui;
 
+import dev.arena.pvpai.client.Compat;
 import dev.arena.pvpai.ai.Decision;
 import dev.arena.pvpai.client.ConfigManager;
 import dev.arena.pvpai.client.PvpAiClient;
@@ -33,7 +34,7 @@ public final class HudOverlay {
         PvpAiClient ai = PvpAiClient.get();
         if (ai == null || !ai.isRunning()) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.options.hideGui) return;
+        if (mc.player == null || Compat.hudHidden(mc)) return;
         if (!ConfigManager.get().general.showHud && !ConfigManager.get().safety.visibleIndicator) return;
 
         WorldSnapshot world = ai.lastWorld();

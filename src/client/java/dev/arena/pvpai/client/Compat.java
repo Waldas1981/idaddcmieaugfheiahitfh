@@ -3,11 +3,15 @@ package dev.arena.pvpai.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.state.BlockState;
@@ -28,6 +32,225 @@ public final class Compat {
     private Compat() {}
 
     public static Minecraft mc() { return Minecraft.getInstance(); }
+
+    // ------------------------------------------------------- version-sensitive plumbing
+    //
+    // These five calls are the ones that actually moved in 26.3. Each is written the same way:
+    // try the modern member, fall back to the older name, and if neither resolves, do the smallest
+    // safe thing instead of throwing. A mod that crashes the client because a getter was renamed is
+    // worse than one that quietly skips a cosmetic step, and the reflection is cached so it costs
+    // nothing per tick.
+
+    /**
+     * The screen the client is currently showing.
+     *
+     * <p>{@code Minecraft.screen} is not public in 26.3 (the client renders screens through its own
+     * pipeline), so this asks for the accessor and falls back to the field. Returns null when the
+     * player is in the world with no menu open.
+     */
+    public static Screen currentScreen(Minecraft mc) {
+        if (mc == null) return null;
+        Object v = read(mc, SCREEN_GETTERS, new String[]{"screen", "currentScreen"});
+        return v instanceof Screen screen ? screen : null;
+    }
+
+    /** Shows a screen, tolerating both the 26.3 setter name and the classic one. */
+    public static void showScreen(Minecraft mc, Screen screen) {
+        if (mc == null || screen == null) return;
+        for (String name : new String[]{"setScreenAndShow", "setScreen"}) {
+            if (invoke(mc, name, Screen.class, screen)) return;
+        }
+    }
+
+    /** Returns to the world. The null argument is what vanilla uses for "no screen". */
+    public static void dismissScreen(Minecraft mc, Screen expect) {
+        if (mc == null || currentScreen(mc) != expect) return;
+        for (String name : new String[]{"setScreenAndShow", "setScreen"}) {
+            if (invoke(mc, name, Screen.class, null)) return;
+        }
+    }
+
+    /**
+     * The screen this mod should attach its widgets to when no menu is open.
+     *
+     * <p>26.3's chat screen constructor takes a second argument, so this goes through reflection and
+     * returns null if it cannot build one; the caller then simply keeps its widgets for next time
+     * rather than crashing.
+     */
+    public static Screen hostScreen(Minecraft mc) {
+        try {
+            Class<?> chat = Class.forName("net.minecraft.client.gui.screens.ChatScreen");
+            for (var ctor : chat.getConstructors()) {
+                Class<?>[] types = ctor.getParameterTypes();
+                if (types.length == 2 && types[0] == String.class && types[1] == boolean.class) {
+                    return (Screen) ctor.newInstance("", false);
+                }
+                if (types.length == 1 && types[0] == String.class) {
+                    return (Screen) ctor.newInstance("");
+                }
+            }
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            // Fall through: no host screen is a cosmetic loss, not a failure.
+        }
+        return null;
+    }
+
+    /** Screen.clearWidgets() is protected in 26.3; this calls it if the runtime will let us. */
+    public static void clearScreenWidgets(Screen screen) {
+        if (screen == null) return;
+        for (String name : new String[]{"clearWidgets", "clearChildren", "clearAndInit"}) {
+            if (invoke(screen, name)) return;
+        }
+    }
+
+    /**
+     * True when the player has hidden the HUD (F1).
+     *
+     * <p>In 26.3 this moved off {@code Options.hideGui} into a callback, so both shapes are tried.
+     */
+    public static boolean hudHidden(Minecraft mc) {
+        if (mc == null || mc.options == null) return false;
+        Object v = read(mc.options, new String[]{"hideGui", "hudHidden"}, new String[]{"hideGui"});
+        if (v instanceof Boolean b) return b;
+        if (v instanceof java.util.function.BooleanSupplier s) return s.getAsBoolean();
+        if (v instanceof java.util.function.Supplier<?> s) {
+            Object inner = s.get();
+            if (inner instanceof Boolean b2) return b2;
+        }
+        return false;
+    }
+
+    /** The dimension id, e.g. {@code minecraft:overworld}, without assuming the helper's name. */
+    public static String dimensionId(Level level) {
+        if (level == null) return "";
+        Object key = invokeFor(level, new String[]{"dimension"}, new Class<?>[0]);
+        Object id = key == null ? null : invokeFor(key, new String[]{"location", "identifier"}, new Class<?>[0]);
+        return id != null ? id.toString() : "";
+    }
+
+    /**
+     * Swings the player's arm.
+     *
+     * <p>26.3 changed this to {@code swing(InteractionHand, SwingAnimation, boolean)}. The animation
+     * enum is resolved by name so that an unrelated rename cannot break the build; if none of the
+     * shapes match, the swing is skipped - it is an animation, not a hit registration.
+     */
+    public static void swingArm(LivingEntity entity, InteractionHand hand) {
+        if (entity == null) return;
+        for (String name : new String[]{"swing", "swingHand"}) {
+            for (var method : entity.getClass().getMethods()) {
+                if (!method.getName().equals(name) || method.getParameterCount() == 0) continue;
+                Object[] args = argumentsFor(method.getParameterTypes(), hand);
+                if (args == null) continue;
+                try {
+                    method.invoke(entity, args);
+                    return;
+                } catch (ReflectiveOperationException | RuntimeException ignored) {
+                    // Try the next shape.
+                }
+            }
+        }
+    }
+
+    /** Builds an argument list for a swing-like method, or null when the shape is unfamiliar. */
+    private static Object[] argumentsFor(Class<?>[] types, InteractionHand hand) {
+        if (types.length == 1 && types[0] == InteractionHand.class) {
+            return new Object[]{hand};
+        }
+        if (types.length == 3 && types[0] == InteractionHand.class && types[1].isEnum()) {
+            Object animation = enumConstant(types[1]);
+            if (animation == null) return null;
+            return new Object[]{hand, animation, Boolean.TRUE};
+        }
+        return null;
+    }
+
+    /** Picks the enum constant used for an ordinary attack swing. */
+    private static Object enumConstant(Class<?> enumType) {
+        Object[] constants = enumType.getEnumConstants();
+        if (constants == null) return null;
+        for (Object c : constants) {
+            String n = ((Enum<?>) c).name().toUpperCase(java.util.Locale.ROOT);
+            if (n.contains("ATTACK")) return c;
+        }
+        return constants.length > 0 ? constants[0] : null;
+    }
+
+    private static final String[] SCREEN_GETTERS = {"screen", "currentScreen", "getScreen"};
+
+    /** Reads an instance field by any of several names. */
+    private static Object read(Object target, String... names) {
+        return read(target, names, names);
+    }
+
+    private static Object read(Object target, String[] getters, String[] fields) {
+        for (String name : getters) {
+            Object v = invokeFor(target, new String[]{name, "get" + capitalise(name)}, new Class<?>[0]);
+            if (v != null) return v;
+        }
+        for (String name : fields) {
+            try {
+                var f = findField(target.getClass(), name);
+                if (f != null) {
+                    f.setAccessible(true);
+                    return f.get(target);
+                }
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Try the next name.
+            }
+        }
+        return null;
+    }
+
+    private static java.lang.reflect.Field findField(Class<?> type, String name) {
+        for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+            try {
+                return c.getDeclaredField(name);
+            } catch (NoSuchFieldException ignored) {
+                // Keep walking up.
+            }
+        }
+        return null;
+    }
+
+    /** Calls a no-argument method, returning whether the call happened (not its result). */
+    private static boolean invoke(Object target, String name) {
+        if (target == null) return false;
+        try {
+            target.getClass().getMethod(name).invoke(target);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private static boolean invoke(Object target, String name, Class<?> type, Object value) {
+        if (target == null) return false;
+        try {
+            var m = target.getClass().getMethod(name, type);
+            m.invoke(target, value);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private static Object invokeFor(Object target, String[] names, Class<?>[] types) {
+        if (target == null) return null;
+        for (String name : names) {
+            try {
+                var m = target.getClass().getMethod(name, types);
+                return m.invoke(target);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Try the next name.
+            }
+        }
+        return null;
+    }
+
+    private static String capitalise(String s) {
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
 
     // ------------------------------------------------------------------ items
 

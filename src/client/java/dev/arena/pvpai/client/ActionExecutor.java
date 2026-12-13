@@ -199,7 +199,7 @@ public final class ActionExecutor {
             // Out of range: do not swing, just let the planner bring us closer.
             return;
         }
-        p.swing(InteractionHand.MAIN_HAND);
+        Compat.swingArm(p, InteractionHand.MAIN_HAND);
         mc.gameMode.attack(p, target);
     }
 
@@ -222,7 +222,7 @@ public final class ActionExecutor {
             var result = new BlockHitResult(hit, dir.getOpposite(), pos, false);
             if (p.getMainHandItem().isEmpty()) return;
             if (mc.gameMode != null) mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, result);
-            p.swing(InteractionHand.MAIN_HAND);
+            Compat.swingArm(p, InteractionHand.MAIN_HAND);
             return;
         }
     }

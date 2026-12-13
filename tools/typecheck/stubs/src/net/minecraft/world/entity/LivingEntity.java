@@ -1,4 +1,6 @@
 package net.minecraft.world.entity;
+
+import net.minecraft.world.entity.SwingAnimation;
 public class LivingEntity extends Entity {
     public float getHealth() { return 20; }
     public float getMaxHealth() { return 20; }

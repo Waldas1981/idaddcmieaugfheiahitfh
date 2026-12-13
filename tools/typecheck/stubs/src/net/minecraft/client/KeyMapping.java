@@ -1,6 +1,12 @@
 package net.minecraft.client;
 public class KeyMapping {
-    public KeyMapping(String id, int keyCode, Category category) {}
+    // Real 26.3 shapes, from javap on the resolved jar:
+    //   KeyMapping(String, InputConstants.Type, int, Category)
+    //   KeyMapping(String, InputConstants.Type, int, Category, int)
+    public KeyMapping(String id, com.mojang.blaze3d.platform.InputConstants.Type type,
+                      int keyCode, Category category) {}
+    public KeyMapping(String id, com.mojang.blaze3d.platform.InputConstants.Type type,
+                      int keyCode, Category category, int order) {}
     public static void set(com.mojang.blaze3d.platform.InputConstants.Key key, boolean pressed) {}
     public static void click(com.mojang.blaze3d.platform.InputConstants.Key key) {}
     public com.mojang.blaze3d.platform.InputConstants.Key getDefaultKey() { return new com.mojang.blaze3d.platform.InputConstants.Key(); }

@@ -106,9 +106,9 @@ public final class PvpAiClient implements ClientModInitializer {
         // ---- safety --------------------------------------------------------------------
         // Our own surfaces are hosted on a vanilla screen, so they must not count as "the player
         // opened a menu and stopped playing" - unless the user asked for that behaviour.
-        boolean screenOpen = mc.screen != null && !ScreenRegistry.isOpen();
+        boolean screenOpen = Compat.currentScreen(mc) != null && !ScreenRegistry.isOpen();
         if (screenOpen) screenOpenTicks++; else screenOpenTicks = 0;
-        String dimension = mc.level.dimension().location().toString();
+        String dimension = Compat.dimensionId(mc.level);
         if (isRunning() && cfg.safety.stopOnDimensionChange && !lastDimension.isEmpty()
                 && !lastDimension.equals(dimension)) {
             stop("Dimension changed");

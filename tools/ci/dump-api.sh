@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Prints the public API of the Minecraft classes this mod touches, straight from the jar Loom
+# Prints the real API of the Minecraft classes this mod touches, straight from the jar Loom
 # resolved. Used by CI to report exact member names back to the pull request.
 #
-# Why: the authoring sandbox cannot download Minecraft, so the only source of truth for a 26.3
-# signature it has is the compiler's own error output. `javap` turns "cannot find symbol" into a
-# concrete list of what does exist, which is one CI round trip instead of many.
+# Why: the authoring sandbox cannot download Minecraft, so the only ground truth for a 26.3
+# signature it has is the compiler's own output. `javap` turns "cannot find symbol" into a concrete
+# list of what does exist, which is one CI round trip instead of many.
 set -uo pipefail
 
 jar=""
@@ -33,20 +33,18 @@ classes=(
   net.minecraft.client.Options
   net.minecraft.client.gui.screens.ChatScreen
   net.minecraft.world.entity.LivingEntity
-  net.minecraft.world.entity.player.Player
   net.minecraft.resources.ResourceKey
   net.minecraft.resources.Identifier
-  com.mojang.blaze3d.platform.InputConstants
-  com.mojang.blaze3d.platform.InputConstants\$Type
   net.minecraft.client.KeyMapping
+  net.minecraft.client.gui.screens.Screen\$NarratableSearchResult
 )
 
 for c in "${classes[@]}"; do
   echo "### $c"
-  javap -classpath "$jar" -public "$c" 2>/dev/null \
-    | grep -viE "^(Compiled from|}$)" \
-    | sed 's/^ *//' \
-    | grep -iE "screen|swing|location|hideGui|clearWidgets|clearAndInit|ChatScreen|KEY_|INPUT|animated|hand|mouse" \
-    || echo "(no matching members, or class not found)"
+  # -p so protected members are visible too: the mod has to call into Screen from outside.
+  javap -classpath "$jar" -p "$c" 2>/dev/null \
+    | grep -vE "^(Compiled from|\})" \
+    | grep -vE "^ +(private|static \{)" \
+    || echo "(class not found)"
   echo
 done
