@@ -2,8 +2,8 @@ package dev.arena.pvpai.client;
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.resources.Identifier;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -25,19 +25,23 @@ public final class KeyBinds {
             KeyMapping.Category.register(Identifier.fromNamespaceAndPath("pvpai", "main"));
 
     public static void register() {
-        // Fabric's 26.3 key-mapping module documents exactly these two constructor shapes:
-        //   new KeyMapping(id, InputConstants.Type, int code, Category)   <- the "legacy" form
-        //   new KeyMapping(id, int keyCode, Category)                     <- the short form
-        // The short form is used for bindings purely because it is the one the 26.3 test mod calls
-        // most, and it keeps every binding in this class on one API.
-        openMenu = KeyMappingHelper.registerKeyMapping(
-                new KeyMapping("key.pvpai.menu", GLFW.GLFW_KEY_LEFT_BRACKET, CATEGORY));
-        emergencyStop = KeyMappingHelper.registerKeyMapping(
-                new KeyMapping("key.pvpai.emergency_stop", GLFW.GLFW_KEY_BACKSPACE, CATEGORY));
-        toggleAi = KeyMappingHelper.registerKeyMapping(
-                new KeyMapping("key.pvpai.toggle", GLFW.GLFW_KEY_RIGHT_BRACKET, CATEGORY));
-        showOverlay = KeyMappingHelper.registerKeyMapping(
-                new KeyMapping("key.pvpai.overlay", GLFW.GLFW_KEY_F9, CATEGORY));
+        // The constructor shape below is the one Fabric's own 26.3 key-mapping test mod uses:
+        //   new KeyMapping(translationKey, InputConstants.Type.KEYBOARD, code, Category)
+        // Key codes come from InputConstants (a Minecraft class that is always on the compile
+        // classpath), never from org.lwjgl.glfw directly: GLFW is a runtime dependency that Loom
+        // does not put on the compile classpath, so importing it does not build.
+        openMenu = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.pvpai.menu", InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_LEFTBRACKET, CATEGORY));
+        emergencyStop = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.pvpai.emergency_stop", InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_BACKSPACE, CATEGORY));
+        toggleAi = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.pvpai.toggle", InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_RIGHTBRACKET, CATEGORY));
+        showOverlay = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.pvpai.overlay", InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_F9, CATEGORY));
     }
 
     /** Human readable list of the mod's bindings plus a conflict check. */

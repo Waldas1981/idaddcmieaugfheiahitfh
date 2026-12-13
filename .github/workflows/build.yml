@@ -87,7 +87,11 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
       - name: Build
-        run: ./gradlew build --stacktrace --no-daemon 2>&1 | tee "$RUNNER_TEMP/build.log"
+        # tee without pipefail reports tee's exit code, which is 0 even when Gradle fails. That is
+        # how a broken compile was reported as a green build step once already.
+        run: |
+          set -o pipefail
+          ./gradlew build --stacktrace --no-daemon 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       # The jar is uploaded before the extra Gradle test run, so a failing test never costs you the
       # artefact. The verify job already runs the same tests on a clean JDK; this run exists to
@@ -116,14 +120,32 @@ jobs:
           done
 
       - name: Run the self tests through Gradle too
-        run: ./gradlew runSelfTest --no-daemon --stacktrace 2>&1 | tee -a "$RUNNER_TEMP/build.log"
+        run: |
+          set -o pipefail
+          ./gradlew runSelfTest --no-daemon --stacktrace 2>&1 | tee -a "$RUNNER_TEMP/build.log"
 
       - name: Report the failure back to the pull request
         if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set +e
           log="$RUNNER_TEMP/gradle-report.log"
-          { echo '### build job failed'; echo '```'; } > "$log"
-          tail -c 60000 "$RUNNER_TEMP/build.log" >> "$log" 2>/dev/null
-          { echo '```'; } >> "$log"
+          {
+            echo '### build job failed'
+            echo
+            if [ -f "$RUNNER_TEMP/build.log" ]; then
+              echo '**Compiler errors** (`error:` lines with their context):'
+              echo '```'
+              grep -E -A4 'error:|\.java:[0-9]+: (error|警告)' "$RUNNER_TEMP/build.log" | head -c 30000
+              echo '```'
+              echo
+              echo '**Gradle failure summary:**'
+              echo '```'
+              grep -E -A12 'What went wrong|FAILURE:|Execution failed' "$RUNNER_TEMP/build.log" | head -c 12000
+              echo '```'
+            else
+              echo 'No build log was produced.'
+            fi
+          } > "$log"
           bash .github/scripts/report.sh "$log"
