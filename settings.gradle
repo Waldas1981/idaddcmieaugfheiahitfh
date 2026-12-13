@@ -4,6 +4,13 @@ pluginManagement {
 			name = 'Fabric'
 			url = 'https://maven.fabricmc.net/'
 		}
+		// Google's mirror of Maven Central. Maven Central rate-limits shared CI egress with
+		// HTTP 429 fairly aggressively; a mirror is the difference between a flaky pipeline and a
+		// reproducible one, and it serves exactly the same artefacts.
+		maven {
+			name = 'MavenCentralMirror'
+			url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+		}
 		mavenCentral()
 		gradlePluginPortal()
 	}
