@@ -65,7 +65,7 @@ public final class PvpAiScreen extends Screen {
      */
     @Override
     protected void init() {
-        rebuildWidgets();
+        buildControls();
     }
 
     /**
@@ -76,10 +76,15 @@ public final class PvpAiScreen extends Screen {
      */
     @Override
     protected void repositionElements() {
-        rebuildWidgets();
+        buildControls();
     }
 
-    private void rebuildWidgets() {
+    /**
+     * Builds the controls. NOT named rebuildWidgets(): vanilla's Screen already has a
+     * protected rebuildWidgets(), and a private method with that name was rejected by javac as a
+     * weaker-access override. Renamed after the real compiler said so.
+     */
+    private void buildControls() {
         clearWidgets();
         PvpConfig cfg = ConfigManager.get();
         controls = settings
@@ -164,7 +169,7 @@ public final class PvpAiScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         if (pendingRebuild) {
             pendingRebuild = false;
-            rebuildWidgets();
+            buildControls();
         }
         if (!renderedLogged) {
             renderedLogged = true;

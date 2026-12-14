@@ -22,6 +22,8 @@ public abstract class Screen {
     protected void clearWidgets() {}
     /** Re-layout hook called by init(int,int) once the screen is already initialised. */
     protected void repositionElements() {}
+    /** Real 26.3 member. Present here so a colliding helper name fails the offline check too. */
+    protected void rebuildWidgets() {}
     protected <T extends net.minecraft.client.gui.components.Renderable> T addRenderableWidget(T widget) { return widget; }
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {}
     public void tick() {}
