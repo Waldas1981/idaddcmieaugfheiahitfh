@@ -1,0 +1,64 @@
+pluginManagement {
+	repositories {
+		maven {
+			name = 'Fabric'
+			url = 'https://maven.fabricmc.net/'
+		}
+		// Google's mirror of Maven Central. Maven Central rate-limits shared CI egress with
+		// HTTP 429 fairly aggressively; a mirror is the difference between a flaky pipeline and a
+		// reproducible one, and it serves exactly the same artefacts.
+		maven {
+			name = 'MavenCentralMirror'
+			url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+		}
+		// Extra Central mirrors. The Google mirror above does not carry org.jetbrains:annotations,
+		// and Central itself rate-limits this CI egress with HTTP 429 for minutes at a time (it
+		// failed a build that had no code error in it). JetBrains publishes its own annotations
+		// artefact; Aliyun's public mirror mirrors Central. Both are tried before Central.
+		maven {
+			name = 'JetBrainsReleases'
+			url = 'https://repository.jetbrains.com/releases'
+		}
+		maven {
+			name = 'AliyunPublic'
+			url = 'https://maven.aliyun.com/repository/public'
+		}
+		mavenCentral()
+		gradlePluginPortal()
+	}
+}
+
+rootProject.name = 'pvpai'
+
+// Dependency resolution for the project itself (not just plugins) must also avoid Maven Central's
+// rate limiting: it answered HTTP 429 to the org.jetbrains:annotations POM and failed the build
+// during configuration, before anything compiled. The mirror serves the same artefacts.
+dependencyResolutionManagement {
+	repositories {
+		maven {
+			name = 'Fabric'
+			url = 'https://maven.fabricmc.net/'
+		}
+		// The mirror first, because Maven Central rate-limits shared runner egress with HTTP 429.
+		maven {
+			name = 'MavenCentralMirror'
+			url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+		}
+		// Extra Central mirrors. The Google mirror above does not carry org.jetbrains:annotations,
+		// and Central itself rate-limits this CI egress with HTTP 429 for minutes at a time (it
+		// failed a build that had no code error in it). JetBrains publishes its own annotations
+		// artefact; Aliyun's public mirror mirrors Central. Both are tried before Central.
+		maven {
+			name = 'JetBrainsReleases'
+			url = 'https://repository.jetbrains.com/releases'
+		}
+		maven {
+			name = 'AliyunPublic'
+			url = 'https://maven.aliyun.com/repository/public'
+		}
+		// Then Central itself. Required, not optional: the mirror does not carry every artefact
+		// (org.jetbrains:annotations is missing from it), so removing this made the build fail with
+		// "could not find" instead of "rate limited". Being second keeps the 429 path rare.
+		mavenCentral()
+	}
+}

@@ -1,0 +1,356 @@
+# Builds the mod on a machine that can reach Maven, which the authoring environment could not.
+#
+# Two jobs:
+#   verify — the offline checks (type checks + self tests + duel benchmark). Cheap, runs first,
+#            and on its own it needs nothing but a JDK and an Eclipse compiler.
+#   build  — the real thing: Loom downloads Minecraft 26.3 and Fabric API, remaps the jar and
+#            uploads it. This is the only step that can produce a jar you can put in mods/.
+
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write      # the build job publishes the jar to the dev-build pre-release
+  pull-requests: write # CI posts its own failure output back as a PR comment
+
+env:
+  # The sandbox this project was written in cannot reach Maven, so the only way to see a Gradle
+  # failure is to have the runner post it back. Comments are readable over the GitHub API from
+  # anywhere; job logs are served from a storage host that is not.
+  REPORT_TO_PR: 'true'
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'microsoft'
+      # Needs a batch compiler that can do -source 25. The version that can changes over time, so
+      # this reads the version list and picks the newest release that compiles a probe file, rather
+      # than pinning a guess. Both Maven Central and its mirror are tried, because Central
+      # rate-limits shared runner egress with HTTP 429.
+      - name: Fetch an Eclipse batch compiler that supports Java 25
+        run: |
+          set -euo pipefail
+          mirror=https://maven-central.storage-download.googleapis.com/maven2/org/eclipse/jdt/ecj
+          central=https://repo1.maven.org/maven2/org/eclipse/jdt/ecj
+          printf 'class Probe { void f() {} }\n' > "$RUNNER_TEMP/Probe.java"
+
+          metadata=""
+          for base in "$mirror" "$central"; do
+            if metadata=$(curl -fsSL --retry 4 --retry-delay 5 "$base/maven-metadata.xml" 2>/dev/null); then
+              echo "version list from $base"
+              break
+            fi
+          done
+          [[ -n "$metadata" ]] || { echo "could not read the ECJ version list" >&2; exit 1; }
+
+          versions=$(printf '%s' "$metadata" \
+            | sed -n 's:.*<version>\(.*\)</version>.*:\1:p' | tail -10 | tac)
+          for v in $versions; do
+            echo "trying ecj $v"
+            got=0
+            for base in "$mirror" "$central"; do
+              if curl -fsSL --retry 2 --retry-delay 3 -o "$RUNNER_TEMP/ecj.jar" "$base/$v/ecj-$v.jar" 2>/dev/null; then
+                got=1
+                break
+              fi
+            done
+            [[ $got -eq 1 ]] || continue
+            if java -jar "$RUNNER_TEMP/ecj.jar" -source 25 -target 25 \
+              -d "$RUNNER_TEMP/probe" "$RUNNER_TEMP/Probe.java" >/dev/null 2>&1; then
+              echo "using ecj $v"
+              echo "ECJ_JAR=$RUNNER_TEMP/ecj.jar" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          echo "no ECJ release could compile Java 25" >&2
+          exit 1
+
+      - name: Type-check the core (no Minecraft)
+        run: bash tools/typecheck/scripts/typecheck.sh core
+      - name: Type-check the whole mod against the stubs
+        run: bash tools/typecheck/scripts/typecheck.sh all
+      - name: Self tests
+        run: bash tools/typecheck/scripts/selftest.sh
+      - name: Duel benchmark (information only)
+        run: bash tools/typecheck/scripts/duel.sh 30 600
+      - name: Report the failure back to the pull request
+        if: failure()
+        run: |
+          set +e
+          log="$RUNNER_TEMP/verify.log"
+          { echo '### verify job failed'; echo '```'; } > "$log"
+          bash tools/typecheck/scripts/typecheck.sh core >> "$log" 2>&1
+          bash tools/typecheck/scripts/typecheck.sh all >> "$log" 2>&1
+          bash tools/typecheck/scripts/selftest.sh >> "$log" 2>&1
+          { echo '```'; } >> "$log"
+          bash .github/scripts/report.sh "$log"
+
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'microsoft'
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+      - name: Build
+        # tee without pipefail reports tee's exit code, which is 0 even when Gradle fails. That is
+        # how a broken compile was reported as a green build step once already.
+        run: |
+          set -o pipefail
+          # Maven Central rate-limits shared runner egress (HTTP 429). None of the dependencies
+          # change between attempts, so retrying is safe and is the difference between a real
+          # compile error and a flaky pipeline.
+          for attempt in 1 2 3 4 5; do
+            if ./gradlew build --stacktrace --no-daemon 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+              exit 0
+            fi
+            if grep -qE 'status code 429|Too Many Requests|Could not GET|Connection reset|Could not find org\.jetbrains' "$RUNNER_TEMP/build.log"; then
+              echo "::warning::dependency resolution was rate-limited (attempt $attempt); retrying"
+              sleep $((attempt * 60))
+              continue
+            fi
+            exit 1
+          done
+          exit 1
+
+      # The jar is uploaded before the extra Gradle test run, so a failing test never costs you the
+      # artefact. The verify job already runs the same tests on a clean JDK; this run exists to
+      # prove they also work through Gradle's classpath.
+      - name: Upload the jar
+        uses: actions/upload-artifact@v7
+        with:
+          name: pvpai-jar
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
+          if-no-files-found: error
+
+      - name: Publish the jar to the rolling pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag=dev-build
+          # A tag created by the first run of this workflow points at whatever SHA existed then, so
+          # the release can exist while the tag is stale or absent for a newer commit. Both the
+          # "create" and the "already exists" paths are treated as fine; only the upload matters.
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            for attempt in 1 2 3; do
+              if gh release create "$tag" --prerelease --title "Development build" \
+                --notes "Built automatically from every push. Not a release; no warranty." \
+                --target "$GITHUB_SHA"; then
+                break
+              fi
+              echo "::warning::release create failed (attempt $attempt); retrying"
+              sleep 15
+              gh release view "$tag" >/dev/null 2>&1 && break
+            done
+          fi
+          for f in build/libs/*.jar; do
+            case "$f" in *-sources.jar) continue;; esac
+            for attempt in 1 2 3; do
+              if gh release upload "$tag" "$f" --clobber; then
+                echo "uploaded $(basename "$f")"
+                break
+              fi
+              echo "::warning::upload of $f failed (attempt $attempt); retrying"
+              sleep 10
+            done
+          done
+
+      # The download link people are given must point at a real release, not only at the rolling
+      # pre-release (which GitHub hides from the default Releases page). This attaches the same
+      # jar that was just built to the named release, creating it if it does not exist yet.
+      # It is best-effort: a release that cannot be updated must not fail a good build.
+      - name: Attach the jar to the release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          version=$(sed -n 's/^mod_version=//p' gradle.properties)
+          tag="v${version}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" \
+              --title "Arena PvP AI ${version} - Minecraft 26.3" \
+              --notes-file docs/RELEASE_NOTES.md \
+              --target "$GITHUB_SHA" || true
+          fi
+          for f in build/libs/*.jar; do
+            case "$f" in *-sources.jar) continue;; esac
+            gh release upload "$tag" "$f" --clobber && echo "attached $(basename "$f") to $tag"
+          done
+
+      - name: Inspect the published jar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          rm -rf inspect && mkdir -p inspect
+          # Pin the pattern to the version being built. The release accumulates every past jar, so a
+          # wildcard downloaded all of them and this step inspected whichever one ls listed first -
+          # it spent several versions verifying an artefact two releases old.
+          version=$(sed -n 's/^mod_version=//p' gradle.properties)
+          pattern="pvpai-${version}.jar"
+          # The asset is replaced by this same workflow moments earlier, so a download can race the
+          # upload. Retry before treating it as a real problem.
+          for attempt in 1 2 3; do
+            if gh release download dev-build -p "$pattern" -D inspect --clobber; then break; fi
+            echo "::warning::release download failed (attempt $attempt); retrying"
+            sleep 10
+          done
+          shopt -s nullglob
+          jars=(inspect/*.jar)
+          if [[ ${#jars[@]} -eq 0 ]]; then
+            echo '### jar inspection'
+            echo
+            echo 'The published jar could not be downloaded back for inspection; the build and upload'
+            echo 'steps above both succeeded, so this is the inspection step, not the artefact.'
+            bash .github/scripts/report.sh <(printf '%s\n' '### jar inspection' '' 'Download failed; build and upload succeeded.') || true
+            exit 0
+          fi
+          jar="${jars[0]}"
+          {
+            echo '### jar inspection'
+            echo
+            echo "published: \`$(basename "$jar")\` — $(stat -c%s "$jar") bytes"
+            echo "sha256: \`$(sha256sum "$jar" | cut -d' ' -f1)\`"
+            echo
+            echo '**fabric.mod.json as shipped:**'
+            echo '```json'
+            unzip -p "$jar" fabric.mod.json
+            echo '```'
+            echo
+            echo "classes: $(unzip -l "$jar" | grep -c '\.class$' || true)"
+            echo "entries: $(unzip -l "$jar" | tail -1 | awk '{print $2}' || true)"
+            echo
+            echo '**resources:**'
+            echo '```'
+            unzip -l "$jar" | grep -E 'assets/|\.json$' | head -20
+            echo '```'
+            echo
+            echo '**UI classes that must be present:**'
+            echo '```'
+            for c in dev/arena/pvpai/client/ui/PvpAiScreen.class \
+                     dev/arena/pvpai/client/ui/SurfaceBuilder.class \
+                     dev/arena/pvpai/client/ui/ScreenRegistry.class \
+                     dev/arena/pvpai/client/widgets/Draw.class \
+                     dev/arena/pvpai/client/widgets/Theme.class; do
+              if unzip -l "$jar" | grep -q " $c$"; then echo "present  $c"; else echo "MISSING  $c"; fi
+            done
+            echo '```'
+            echo
+            echo '**UI classes that must be GONE (the hand-rolled input layer):**'
+            echo '```'
+            for c in dev/arena/pvpai/client/ui/AiSurface.class \
+                     dev/arena/pvpai/client/ui/SettingsSurface.class \
+                     dev/arena/pvpai/client/widgets/WidgetKit.class \
+                     dev/arena/pvpai/ui/PanelInput.class \
+                     dev/arena/pvpai/ui/Control.class; do
+              if unzip -l "$jar" | grep -q " $c$"; then echo "STILL PRESENT  $c"; else echo "gone  $c"; fi
+            done
+            echo '```'
+            echo
+            echo '**dev harness inside the jar (must be empty):**'
+            echo '```'
+            unzip -l "$jar" | grep 'pvpai/dev/' || echo '(none - harness correctly excluded)'
+            echo '```'
+            echo
+            # Source having the fix is not the question. The question is whether the artefact a user
+            # downloads contains it, so the shipped class is disassembled and checked directly.
+            echo '**the shipped panel calls super.extractRenderState (the 0.3.0 bug):**'
+            echo '```'
+            if javap -p -c -cp "$jar" dev.arena.pvpai.client.ui.PvpAiScreen 2>/dev/null \
+                 | grep -q 'Method net/minecraft/client/gui/screens/Screen.extractRenderState'; then
+              echo 'CONFIRMED  PvpAiScreen.extractRenderState invokes Screen.extractRenderState'
+              javap -p -c -cp "$jar" dev.arena.pvpai.client.ui.PvpAiScreen 2>/dev/null \
+                | grep 'invokespecial.*Screen.extractRenderState' | head -3
+            else
+              echo 'MISSING CALL  the shipped panel does not call super - buttons will not draw'
+            fi
+            echo '```'
+          } > jar-report.md
+          cat jar-report.md
+          bash .github/scripts/report.sh jar-report.md
+
+      - name: Run the self tests through Gradle too
+        run: |
+          set -o pipefail
+          ./gradlew runSelfTest --no-daemon --stacktrace 2>&1 | tee -a "$RUNNER_TEMP/build.log"
+
+      - name: Dump the real class APIs
+        if: always()
+        run: |
+          set +e
+          bash tools/ci/dump-api.sh > "$RUNNER_TEMP/api.log" 2>&1
+          bash tools/ci/find-screen.sh >> "$RUNNER_TEMP/api.log" 2>&1 || true
+          bash tools/ci/verify-screen-init.sh >> "$RUNNER_TEMP/api.log" 2>&1 || true
+          bash tools/ci/verify-chunk-guard.sh >> "$RUNNER_TEMP/api.log" 2>&1 || true
+          echo "API dump written to $RUNNER_TEMP/api.log ($(wc -l < "$RUNNER_TEMP/api.log") lines)"
+
+      - name: Post the screen bytecode check to the pull request
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          {
+            echo '### Does the panel need to call super?'
+            echo '```'
+            grep -E '^(VERDICT|### Screen\.|### does Screen)' -A2 "$RUNNER_TEMP/api.log" | head -c 20000
+            echo
+            echo '--- full section ---'
+            sed -n '/### Screen.init(int,int)/,$p' "$RUNNER_TEMP/api.log" | head -c 24000
+            echo '--- chunk guard ---'
+            sed -n '/### net.minecraft.world.level.Level — methods/,/### net.minecraft.client.multiplayer.ClientLevel/p' "$RUNNER_TEMP/api.log" | head -c 4000
+            echo '```'
+          } > screen-report.md
+          bash .github/scripts/report.sh screen-report.md
+
+      - name: Report the failure back to the pull request
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          log="$RUNNER_TEMP/gradle-report.log"
+          {
+            echo '### build job failed'
+            echo
+            if [ -f "$RUNNER_TEMP/build.log" ]; then
+              echo '**Compiler errors** (`error:` lines with their context):'
+              echo '```'
+              grep -E -A4 'error:|\.java:[0-9]+: (error|警告)' "$RUNNER_TEMP/build.log" | head -c 30000
+              echo '```'
+              echo
+              echo '**Gradle failure summary:**'
+              echo '```'
+              grep -E -A12 'What went wrong|FAILURE:|Execution failed' "$RUNNER_TEMP/build.log" | head -c 12000
+              echo '```'
+              echo
+              echo '**Real API of the classes involved (javap, from the resolved jar):**'
+              echo '```'
+              head -c 30000 "$RUNNER_TEMP/api.log"
+              echo '```'
+            else
+              echo 'No build log was produced.'
+            fi
+          } > "$log"
+          bash .github/scripts/report.sh "$log"

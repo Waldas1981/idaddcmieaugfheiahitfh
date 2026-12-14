@@ -1,0 +1,27 @@
+{
+	"schemaVersion": 1,
+	"id": "pvpai",
+	"version": "${version}",
+	"name": "Arena PvP AI",
+	"description": "A client-side PvP assistant for Minecraft 26.3: observation, threat assessment, combat timing, movement, placement and a modern dashboard UI. For single player, private test worlds and servers that explicitly allow automation.",
+	"authors": ["Arena PvP AI contributors"],
+	"contact": {
+		"homepage": "https://github.com/Waldas1981/idaddcmieaugfheiahitfh",
+		"sources": "https://github.com/Waldas1981/idaddcmieaugfheiahitfh"
+	},
+	"license": "MIT",
+	"icon": "assets/pvpai/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"dev.arena.pvpai.client.PvpAiClient"
+		]
+	},
+	"mixins": [],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
