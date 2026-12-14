@@ -1,0 +1,96 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'maven-publish'
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+	archivesName = project.archives_base_name
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	mods {
+		"pvpai" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+	it.options.encoding = 'UTF-8'
+	// -Xlint:all would fail the build on Loom's own generated classes; these three warnings are
+	// the ones that have historically hidden real bugs in this codebase (a dropped switch arm, a
+	// discarded exception, a null that was assumed non-null).
+	it.options.compilerArgs += ['-Xlint:deprecation', '-Xlint:unchecked', '-Xlint:fallthrough']
+}
+
+java {
+	withSourcesJar()
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+// The `dev` package is the offline test and benchmark harness: FakeWorld, SelfTest, Duel, RunDuel
+// and TraceDuel all have main() methods and exist to be run from a JDK, not shipped to players.
+// They belong to the source set (they are the only way to test the AI without Minecraft) but not
+// inside the mod jar.
+jar {
+	exclude 'dev/arena/pvpai/dev/**'
+
+	from("LICENSE") {
+		rename { "${it}_${project.base.archivesName.get()}" }
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Plain-Java self test for the Minecraft-independent AI core.
+// Run with: ./gradlew runSelfTest
+// It needs no Minecraft classes, so it also works as a fast sanity check.
+// ---------------------------------------------------------------------------
+tasks.register('runSelfTest', JavaExec) {
+	group = 'verification'
+	description = 'Runs the dependency-free self tests for the AI core.'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = 'dev.arena.pvpai.dev.SelfTest'
+}
+
+// The duel benchmark: a measurement, not an assertion. See docs/VERIFICATION.md section 7.
+// Usage: ./gradlew runDuelBenchmark -Pduels=30 -Pticks=600
+tasks.register('runDuelBenchmark', JavaExec) {
+	group = 'verification'
+	description = 'Runs the fixed-seed duel benchmark against five scripted opponents.'
+	classpath = sourceSets.main.runtimeClasspath
+	mainClass = 'dev.arena.pvpai.dev.RunDuel'
+	args = [project.findProperty('duels') ?: '30', project.findProperty('ticks') ?: '600']
+}
+
+publishing {
+	publications {
+		create("mavenJava", MavenPublication) {
+			from components.java
+		}
+	}
+	repositories {
+	}
+}
