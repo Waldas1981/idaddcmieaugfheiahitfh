@@ -1,9 +1,9 @@
-# Arena PvP AI 0.4.1
+# Arena PvP AI 0.5.0
 
 A client-side PvP assistant for **Minecraft 26.3** (Fabric). Download the jar below and drop it in
 `.minecraft/mods`.
 
-- **File:** `pvpai-0.4.1.jar`
+- **File:** `pvpai-0.5.0.jar`
 - **SHA-256:** printed by the build for each artefact; the release asset is the verified one
 - **Build:** commit `c81835e` lineage, by GitHub Actions against real Minecraft 26.3 + Fabric API
 
@@ -62,6 +62,43 @@ they were visible. Each of these was found by tracing the click handler to its e
 Still not run inside Minecraft by the author: this is verified by compilation against the real 26.3
 API, by the published-jar bytecode check, and by tracing every control's path. The click-through
 itself is the step that needs you.
+
+## What changed in 0.5.0 - Automatic Mode
+
+Open the panel with `[`, press **Start**, and the AI works the rest out itself. Automatic Mode is on
+by default and can be turned off from the dashboard or Settings > General.
+
+**What happens when you press Start**
+
+1. Validates a world is loaded and the AI engine is ready (the same safety gate as before).
+2. Reads player state, surroundings and the full inventory (hotbar, offhand, armour, counts).
+3. Builds an **AutoPlan** from what you are actually carrying: sword / axe / bow / crossbow,
+   shield, healing, blocks, cobwebs, water bucket, ender pearl, totem.
+4. Detects the fighting style (melee / ranged / unarmed) and the best-matching kit profile.
+5. Creates a *session copy* of the config with only the behaviours your items support enabled -
+   no bow without arrows, no ranged poke without ammo, no block placement with no blocks, no
+   healing with no healing items. The saved config is never modified.
+6. Re-plans every second (20 ticks) while running, so picking up an item or running out of one
+   changes what the AI does on the next scan.
+
+**Visible in the panel**
+
+The dashboard now shows the detected style and the behaviours currently on (e.g.
+`auto: melee: Sword, Shield, Healing, Blocks`, `on: Melee combat (automatic) / Shield guard /
+Automatic healing / Block placement`), plus one honest warning when something is missing
+(`! No healing items`). The same readout is shown before Start, as a preview of what the AI will do.
+
+**Result checking**
+
+The AI now checks whether an action had the effect it asked for (did the hotbar switch land, did the
+heal use the item, did the last of a consumable disappear) via a new `ActionVerifier`. Failures are
+counted and an action that keeps failing is parked for the session instead of being retried forever.
+
+Also new: `PvpConfig.deepCopy()` (explicit, not a JSON round trip, which silently broke
+`activeKit()` by leaving raw maps in the list).
+
+Not verified in-game: the plan selection is covered by 25 new self-tests (118 total passing), but
+the Start-to-fight behaviour has not been observed in a live client by the author.
 
 ## Requirements
 

@@ -28,6 +28,7 @@ public final class PvpConfig {
     public Logging logging = new Logging();
     public KitConfig kit = new KitConfig();
     public ServerProfile server = new ServerProfile();
+    public Auto auto = new Auto();
 
     // ------------------------------------------------------------------ beans
 
@@ -218,6 +219,25 @@ public final class PvpConfig {
         public boolean verbose = false;
     }
 
+    /**
+     * Automatic mode: one Start press and the AI decides which behaviours to use from what the
+     * player is actually carrying. These are saved preferences; the per-session choices the
+     * automatic planner makes at runtime are kept in a separate {@code AutoPlan} and are never
+     * written back here, so an automatic decision cannot silently overwrite what the user set.
+     */
+    public static final class Auto {
+        /** Default on: Start scans and adapts with no further clicks. */
+        public boolean enabled = true;
+        /** Refresh the behaviour plan every N ticks while running. */
+        public int rescanEveryTicks = 20;
+        /** Select a kit profile from the inventory at Start. */
+        public boolean detectKit = true;
+        /** Only enable behaviours the inventory actually supports. */
+        public boolean requireItems = true;
+        /** Max ticks an action may keep failing before it is parked for the session. */
+        public int actionFailLimit = 2;
+    }
+
     public static final class KitConfig {
         public String active = "vanilla_sword";
         public List<KitProfile> profiles = new ArrayList<>();
@@ -254,6 +274,23 @@ public final class PvpConfig {
         public double preferredRange = 2.6;
         public double retreatHealth = 8.0;
         public double aggression = 0.55;
+
+        public KitProfile copy() {
+            KitProfile k = new KitProfile();
+            k.id = id; k.name = name; k.category = category; k.notes = notes; k.support = support;
+            k.weapons = new ArrayList<>(weapons);
+            k.shield = shield;
+            k.healing = new ArrayList<>(healing);
+            k.blocks = new ArrayList<>(blocks);
+            k.ranged = ranged;
+            k.cobwebs = cobwebs;
+            k.explosives = explosives;
+            k.lava = lava;
+            k.preferredRange = preferredRange;
+            k.retreatHealth = retreatHealth;
+            k.aggression = aggression;
+            return k;
+        }
     }
 
     public enum Support { VERIFIED, EXPERIMENTAL, UNSUPPORTED }
@@ -268,6 +305,148 @@ public final class PvpConfig {
         Object tree = Json.parse(text);
         ConfigBinder.apply(cfg, tree);
         return cfg;
+    }
+
+    /**
+     * Explicit deep copy. Deliberately NOT a JSON round trip: that flattens List<KitProfile> into
+     * raw maps, which then fail on activeKit() during play. Every mutable member is copied here.
+     */
+    public PvpConfig deepCopy() {
+        PvpConfig c = new PvpConfig();
+        c.schemaVersion = this.schemaVersion;
+
+        c.general.running = this.general.running;
+        c.general.masterEnabled = this.general.masterEnabled;
+        c.general.reactionDelayMs = this.general.reactionDelayMs;
+        c.general.decisionIntervalTicks = this.general.decisionIntervalTicks;
+        c.general.humanisationJitterTicks = this.general.humanisationJitterTicks;
+        c.general.predictionHorizonTicks = this.general.predictionHorizonTicks;
+        c.general.showHud = this.general.showHud;
+
+        c.combat.enabled = this.combat.enabled;
+        c.combat.criticalHits = this.combat.criticalHits;
+        c.combat.critJumpCooldownTicks = this.combat.critJumpCooldownTicks;
+        c.combat.sprintReset = this.combat.sprintReset;
+        c.combat.attackReach = this.combat.attackReach;
+        c.combat.reachSafetyMargin = this.combat.reachSafetyMargin;
+        c.combat.minSpacing = this.combat.minSpacing;
+        c.combat.comboChaseDistance = this.combat.comboChaseDistance;
+        c.combat.maxPursueDistance = this.combat.maxPursueDistance;
+        c.combat.retreatHealth = this.combat.retreatHealth;
+        c.combat.shieldUse = this.combat.shieldUse;
+        c.combat.shieldOnlyOnThreat = this.combat.shieldOnlyOnThreat;
+        c.combat.shieldBreakWithAxe = this.combat.shieldBreakWithAxe;
+        c.combat.weaponSwitchCooldownTicks = this.combat.weaponSwitchCooldownTicks;
+        c.combat.maxTurnDegreesPerSecond = this.combat.maxTurnDegreesPerSecond;
+        c.combat.aimErrorDegrees = this.combat.aimErrorDegrees;
+        c.combat.rangedEnabled = this.combat.rangedEnabled;
+        c.combat.rangedMinDistance = this.combat.rangedMinDistance;
+        c.combat.rangedMaxDistance = this.combat.rangedMaxDistance;
+        c.combat.rangedPullTimeSeconds = this.combat.rangedPullTimeSeconds;
+        c.combat.aggression = this.combat.aggression;
+        c.combat.riskTolerance = this.combat.riskTolerance;
+        c.combat.weaponPriority = new ArrayList<>(this.combat.weaponPriority);
+
+        c.movement.enabled = this.movement.enabled;
+        c.movement.sprint = this.movement.sprint;
+        c.movement.strafing = this.movement.strafing;
+        c.movement.strafeSwitchTicks = this.movement.strafeSwitchTicks;
+        c.movement.strafeRandomness = this.movement.strafeRandomness;
+        c.movement.jumpForObstacles = this.movement.jumpForObstacles;
+        c.movement.avoidHazards = this.movement.avoidHazards;
+        c.movement.avoidEdges = this.movement.avoidEdges;
+        c.movement.stuckTicks = this.movement.stuckTicks;
+        c.movement.backpedalWhenLow = this.movement.backpedalWhenLow;
+        c.movement.fallSaveWater = this.movement.fallSaveWater;
+        c.movement.pathMaxNodes = this.movement.pathMaxNodes;
+        c.movement.pathRefreshTicks = this.movement.pathRefreshTicks;
+
+        c.placement.enabled = this.placement.enabled;
+        c.placement.allowBlocks = this.placement.allowBlocks;
+        c.placement.blockBudget = this.placement.blockBudget;
+        c.placement.allowCobweb = this.placement.allowCobweb;
+        c.placement.cobwebSelfHeal = this.placement.cobwebSelfHeal;
+        c.placement.allowWater = this.placement.allowWater;
+        c.placement.allowLava = this.placement.allowLava;
+        c.placement.allowTrapdoor = this.placement.allowTrapdoor;
+        c.placement.allowScaffold = this.placement.allowScaffold;
+        c.placement.avoidSelfTrap = this.placement.avoidSelfTrap;
+        c.placement.minPlacementDistance = this.placement.minPlacementDistance;
+
+        c.healing.enabled = this.healing.enabled;
+        c.healing.healAtHealth = this.healing.healAtHealth;
+        c.healing.emergencyHealth = this.healing.emergencyHealth;
+        c.healing.healPriority = new ArrayList<>(this.healing.healPriority);
+        c.healing.safeHealDistance = this.healing.safeHealDistance;
+        c.healing.requireCoverForLongHeal = this.healing.requireCoverForLongHeal;
+        c.healing.gappleHealthCeiling = this.healing.gappleHealthCeiling;
+        c.healing.foodHungerThreshold = this.healing.foodHungerThreshold;
+
+        c.inventory.enabled = this.inventory.enabled;
+        c.inventory.autoEquipArmour = this.inventory.autoEquipArmour;
+        c.inventory.autoHotbarLayout = this.inventory.autoHotbarLayout;
+        c.inventory.interactDuringCombat = this.inventory.interactDuringCombat;
+        c.inventory.allowDrops = this.inventory.allowDrops;
+        c.inventory.hotbarPriority = new ArrayList<>(this.inventory.hotbarPriority);
+
+        c.looting.enabled = this.looting.enabled;
+        c.looting.maxPickupDistance = this.looting.maxPickupDistance;
+        c.looting.minHealthToLoot = this.looting.minHealthToLoot;
+        c.looting.interruptOnDamage = this.looting.interruptOnDamage;
+        c.looting.maxItemsPerTrip = this.looting.maxItemsPerTrip;
+        c.looting.interestedKeywords = new ArrayList<>(this.looting.interestedKeywords);
+
+        c.targeting.attackPlayers = this.targeting.attackPlayers;
+        c.targeting.attackHostileMobs = this.targeting.attackHostileMobs;
+        c.targeting.requireLineOfSight = this.targeting.requireLineOfSight;
+        c.targeting.maxTargetDistance = this.targeting.maxTargetDistance;
+        c.targeting.switchCooldownTicks = this.targeting.switchCooldownTicks;
+        c.targeting.ignoreNames = new ArrayList<>(this.targeting.ignoreNames);
+        c.targeting.stickyTarget = this.targeting.stickyTarget;
+        c.targeting.respectTeams = this.targeting.respectTeams;
+
+        c.safety.stopOnDeath = this.safety.stopOnDeath;
+        c.safety.stopOnDisconnect = this.safety.stopOnDisconnect;
+        c.safety.stopOnDimensionChange = this.safety.stopOnDimensionChange;
+        c.safety.stopOnScreenOpen = this.safety.stopOnScreenOpen;
+        c.safety.visibleIndicator = this.safety.visibleIndicator;
+        c.safety.hardReleaseInputs = this.safety.hardReleaseInputs;
+        c.safety.stopKeywords = new ArrayList<>(this.safety.stopKeywords);
+
+        c.learning.enabled = this.learning.enabled;
+        c.learning.recordingConsent = this.learning.recordingConsent;
+        c.learning.recordDemonstrations = this.learning.recordDemonstrations;
+        c.learning.minSamplesBeforeTraining = this.learning.minSamplesBeforeTraining;
+        c.learning.modelFile = this.learning.modelFile;
+        c.learning.fallbackToRules = this.learning.fallbackToRules;
+        c.learning.imitationBlend = this.learning.imitationBlend;
+
+        c.logging.maxLines = this.logging.maxLines;
+        c.logging.toChat = this.logging.toChat;
+        c.logging.toFile = this.logging.toFile;
+        c.logging.verbose = this.logging.verbose;
+
+        c.kit.active = this.kit.active;
+        c.kit.profiles = new ArrayList<>();
+        for (KitProfile k : this.kit.profiles) c.kit.profiles.add(k.copy());
+
+        c.server.name = this.server.name;
+        c.server.assumeVanillaCombat = this.server.assumeVanillaCombat;
+        c.server.assumeShieldStun = this.server.assumeShieldStun;
+        c.server.assumeKnockbackNormal = this.server.assumeKnockbackNormal;
+        c.server.inventoryAllowedInCombat = this.server.inventoryAllowedInCombat;
+        c.server.blockPlacementAllowed = this.server.blockPlacementAllowed;
+        c.server.explosivesAllowed = this.server.explosivesAllowed;
+        c.server.crystalPvpAllowed = this.server.crystalPvpAllowed;
+        c.server.automationAllowed = this.server.automationAllowed;
+        c.server.disabledItems = new ArrayList<>(this.server.disabledItems);
+
+        c.auto.enabled = this.auto.enabled;
+        c.auto.rescanEveryTicks = this.auto.rescanEveryTicks;
+        c.auto.detectKit = this.auto.detectKit;
+        c.auto.requireItems = this.auto.requireItems;
+        c.auto.actionFailLimit = this.auto.actionFailLimit;
+        return c;
     }
 
     public KitProfile activeKit() {

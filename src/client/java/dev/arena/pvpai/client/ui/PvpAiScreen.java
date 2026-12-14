@@ -203,7 +203,7 @@ public final class PvpAiScreen extends Screen {
         // The action buttons occupy x=152..height 40+6*24. The status block used to start at y=40 in
         // that same column, so the buttons drew on top of it and the readout looked missing. It now
         // starts below the last button and uses the full remaining width.
-        int y = 40 + 6 * 24 + 8;
+        int y = 40 + 7 * 24 + 8;
         int row = 24;
 
         if (ai == null) {
@@ -232,24 +232,50 @@ public final class PvpAiScreen extends Screen {
                     s.sprinting ? "sprinting" : "walking"), col, ly + 10, Theme.TEXT_DIM);
             Draw.text(g, "held: " + shortId(s.heldItem), col, ly + 22, Theme.TEXT_DIM);
             Draw.text(g, "offhand: " + shortId(s.offhandItem), col, ly + 34, Theme.TEXT_DIM);
+
+            // Automatic Mode readout: the detected style and the behaviours that are actually on,
+            // so an automatic decision is visible instead of silent.
+            dev.arena.pvpai.ai.AutoPlan plan = ai.autoPlan();
+            // Before Start there is no engine plan yet; build a preview from the latest snapshot so
+            // the detected style and available behaviours are visible without running the AI.
+            if (plan == null && ConfigManager.get().auto.enabled) {
+                plan = dev.arena.pvpai.ai.AutoPlan.build(world, ConfigManager.get());
+            }
+            if (plan != null) {
+                Draw.text(g, "auto: " + Draw.ellipsis(plan.summary(),
+                        Math.max(80, width - col - 20)), col, ly + 46, Theme.ACCENT);
+                String behaviours = String.join(" / ", plan.behaviours());
+                Draw.text(g, "on: " + Draw.ellipsis(behaviours, Math.max(80, width - col - 20)),
+                        col, ly + 58, Theme.TEXT_DIM);
+                if (!plan.warnings().isEmpty()) {
+                    Draw.text(g, Draw.ellipsis("! " + plan.warnings().get(0),
+                            Math.max(80, width - col - 20)), col, ly + 70, Theme.WARN);
+                }
+            } else if (cfgAutoOff()) {
+                Draw.text(g, "auto: off - pick behaviours in Settings", col, ly + 46, Theme.TEXT_FAINT);
+            }
         } else {
             Draw.text(g, "No world snapshot yet - press Start in a world.", col, ly, Theme.TEXT_FAINT);
         }
 
-        int ry = ly;
+        int ry = ly + 84;
         if (d != null) {
-            Draw.text(g, "goal: " + d.goal.name().toLowerCase(), col, ry + 50, Theme.ACCENT);
-            Draw.text(g, Draw.ellipsis(d.headline(), 200), col, ry + 62, Theme.TEXT_DIM);
+            Draw.text(g, "goal: " + d.goal.name().toLowerCase(), col, ry, Theme.ACCENT);
+            Draw.text(g, Draw.ellipsis(d.headline(), 200), col, ry + 12, Theme.TEXT_DIM);
             if (d.target != null) {
                 Draw.text(g, String.format("target: %s  %.1f blocks", d.target.name, d.target.distance),
-                        col, ry + 74, Theme.TEXT_DIM);
+                        col, ry + 24, Theme.TEXT_DIM);
             }
         }
         if (ai.overlayVisible()) {
-            Draw.text(g, "HUD overlay: on", col, ry + 90, Theme.TEXT_FAINT);
+            Draw.text(g, "HUD overlay: on", col, ry + 40, Theme.TEXT_FAINT);
         }
         Draw.text(g, Draw.ellipsis(ai.log().recent(1).isEmpty() ? "" : ai.log().recent(1).get(0).formatted(), 220),
-                col, ry + 104, Theme.TEXT_FAINT);
+                col, ry + 54, Theme.TEXT_FAINT);
+    }
+
+    private static boolean cfgAutoOff() {
+        return !ConfigManager.get().auto.enabled;
     }
 
     private static String shortId(String id) {

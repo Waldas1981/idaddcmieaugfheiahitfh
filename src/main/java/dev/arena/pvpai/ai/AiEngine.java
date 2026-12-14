@@ -36,6 +36,10 @@ public final class AiEngine {
 
     private long tick;
     private long seed;
+    /** Per-session working copy chosen by Automatic Mode; never written back to disk. */
+    private PvpConfig active;
+    private AutoPlan plan;
+    private long lastPlanTick = -1;
     private Goal lastGoal;
     private EntityState lastTarget;
     private CombatController.Swing lastSwing;
@@ -61,6 +65,10 @@ public final class AiEngine {
     /** Deterministic variant used by tests: pass explicit planners so state is reproducible. */
     public Decision decide(WorldSnapshot world, MovementPlanner movementPlanner, AimController aimController) {
         tick++;
+        // Automatic Mode: rebuild the behaviour plan from what the player actually has, on a timer
+        // and on the first tick, so the engine adapts as the inventory changes. The plan produces a
+        // session copy of the config; the saved config is never modified.
+        PvpConfig c = sessionConfig(world);
         Decision d = new Decision();
         if (!world.inWorld) {
             d.goal = Goal.IDLE;
@@ -73,7 +81,7 @@ public final class AiEngine {
         SelfState self = world.self;
         ThreatAssessor.Assessment threat = threatAssessor.assess(world);
         lastAssessment = threat;
-        EntityState candidate = targetSelector.select(world, config);
+        EntityState candidate = targetSelector.select(world, c);
         d.target = candidate;
 
         for (EntityState e : world.entities) {
@@ -82,7 +90,7 @@ public final class AiEngine {
             }
         }
 
-        GoalSelector.Selection sel = goalSelector.select(world, config, threat, candidate, heal, combat);
+        GoalSelector.Selection sel = goalSelector.select(world, c, threat, candidate, heal, combat);
         d.goal = sel.goal();
         d.confidence = sel.confidence();
         d.intent.goal = sel.goal();
@@ -99,17 +107,17 @@ public final class AiEngine {
         }
 
         // ---- aim -----------------------------------------------------------------------
-        double turnPerTick = config.combat.maxTurnDegreesPerSecond / 20.0;
+        double turnPerTick = c.combat.maxTurnDegreesPerSecond / 20.0;
         if (candidate != null) {
             AimController.AimResult aimRes = aimController.aimAt(self, candidate, turnPerTick,
-                    config.combat.aimErrorDegrees, config.general.predictionHorizonTicks);
+                    c.combat.aimErrorDegrees, c.general.predictionHorizonTicks);
             d.intent.yaw = aimRes.yaw();
             d.intent.pitch = aimRes.pitch();
             if (aimRes.errorDegrees() > 25) d.warn("Aim still settling on target");
         }
 
         // ---- movement ------------------------------------------------------------------
-        MovementPlanner.Move move = movementPlanner.plan(world, config, candidate, sel.goal());
+        MovementPlanner.Move move = movementPlanner.plan(world, c, candidate, sel.goal());
         d.intent.move = move.direction();
         d.intent.sprint = move.sprint();
         d.intent.jump = move.jump();
@@ -119,7 +127,7 @@ public final class AiEngine {
         // ---- action by goal ------------------------------------------------------------
         switch (sel.goal()) {
             case ATTACK, EXPLOIT -> {
-                CombatController.Swing swing = combat.evaluate(world, config, candidate, threat);
+                CombatController.Swing swing = combat.evaluate(world, c, candidate, threat);
                 lastSwing = swing;
                 d.intent.attack = swing.attack();
                 if (swing.jumpForCrit()) {
@@ -138,7 +146,7 @@ public final class AiEngine {
                 if (swing.attack()) log.throttled("Swinging: " + swing.why());
             }
             case POKE -> {
-                RangedController.Shot shot = ranged.evaluate(world, config, candidate);
+                RangedController.Shot shot = ranged.evaluate(world, c, candidate);
                 if (!shot.draw()) ranged.pauseDraw();
                 d.intent.useItem = shot.draw();
                 d.intent.releaseUse = shot.release();
@@ -150,12 +158,12 @@ public final class AiEngine {
                 d.idea(shot.why());
             }
             case HEAL -> {
-                HealController.HealDecision hd = heal.evaluate(world, config, candidate);
+                HealController.HealDecision hd = heal.evaluate(world, c, candidate);
                 if (hd.heal()) {
                     // A shield in the offhand is free damage mitigation while the item is in use,
                     // and it is the difference between "healed under pressure" and "died eating".
-                    if (config.combat.shieldUse && world.inventory.hasShield()
-                            && candidate != null && candidate.distance < config.healing.safeHealDistance + 4) {
+                    if (c.combat.shieldUse && world.inventory.hasShield()
+                            && candidate != null && candidate.distance < c.healing.safeHealDistance + 4) {
                         d.intent.blocking = true;
                         d.idea("shield up while healing");
                     }
@@ -164,7 +172,7 @@ public final class AiEngine {
                     d.idea(hd.why());
                     log.throttled("Healing with " + hd.itemKeyword());
                 }
-                PlacementController.PlacementRequest p = placement.evaluate(world, config, candidate, sel.goal());
+                PlacementController.PlacementRequest p = placement.evaluate(world, c, candidate, sel.goal());
                 if (p != null) {
                     d.intent.placeAt = p.pos();
                     d.intent.placeItem = p.itemKeyword();
@@ -172,12 +180,12 @@ public final class AiEngine {
                 }
             }
             case DEFEND, RETREAT, SURVIVE_IMMEDIATE -> {
-                if (config.combat.shieldUse && world.inventory.hasShield() && threat.nearTerm() > 0.5) {
+                if (c.combat.shieldUse && world.inventory.hasShield() && threat.nearTerm() > 0.5) {
                     d.intent.useItem = true;
                     d.intent.blocking = true;
                     d.idea("shield up against pressure");
                 }
-                PlacementController.PlacementRequest p = placement.evaluate(world, config, candidate, sel.goal());
+                PlacementController.PlacementRequest p = placement.evaluate(world, c, candidate, sel.goal());
                 if (p != null) {
                     d.intent.placeAt = p.pos();
                     d.intent.placeItem = p.itemKeyword();
@@ -185,8 +193,8 @@ public final class AiEngine {
                 }
             }
             case LOOT -> {
-                var ranked = loot.rank(world, config);
-                if (!ranked.isEmpty() && !threat.urgent() && !loot.shouldInterrupt(world, config)) {
+                var ranked = loot.rank(world, c);
+                if (!ranked.isEmpty() && !threat.urgent() && !loot.shouldInterrupt(world, c)) {
                     EntityState item = ranked.get(0).item();
                     d.intent.move = item.pos.sub(self.pos).horizontalNormalized();
                     d.intent.sprint = true;
@@ -205,21 +213,21 @@ public final class AiEngine {
                 // Only once the target is inside our own swing range: raising a shield any earlier
                 // costs 65% of movement speed and turns the chase into a stalemate.
                 double gap = candidate == null ? Double.MAX_VALUE
-                        : candidate.distance - config.combat.attackReach;
-                if (candidate != null && config.combat.shieldUse && world.inventory.hasShield()
+                        : candidate.distance - c.combat.attackReach;
+                if (candidate != null && c.combat.shieldUse && world.inventory.hasShield()
                         && gap < -0.2 && threat.nearTerm() > 0.35) {
                     d.intent.blocking = true;
                     d.idea("shield up on the approach");
                 }
             }
             case REPOSITION -> {
-                if (candidate != null && config.combat.shieldUse && world.inventory.hasShield()
-                        && candidate.distance < config.combat.attackReach + 0.5
+                if (candidate != null && c.combat.shieldUse && world.inventory.hasShield()
+                        && candidate.distance < c.combat.attackReach + 0.5
                         && threat.nearTerm() > 0.35) {
                     d.intent.blocking = true;
                     d.idea("shield up while repositioning");
                 }
-                PlacementController.PlacementRequest p = placement.evaluate(world, config, candidate, sel.goal());
+                PlacementController.PlacementRequest p = placement.evaluate(world, c, candidate, sel.goal());
                 if (p != null) {
                     d.intent.placeAt = p.pos();
                     d.intent.placeItem = p.itemKeyword();
@@ -239,13 +247,37 @@ public final class AiEngine {
         if (candidate != null && candidate.blocking && !world.inventory.has("axe")) {
             d.warn("Shield up and no axe to break it");
         }
-        if (world.inventory.totalBlocks() == 0 && config.placement.enabled) d.warn("No blocks available");
+        if (world.inventory.totalBlocks() == 0 && c.placement.enabled) d.warn("No blocks available");
         if (threat.incomingProjectiles() > 0) d.warn("Incoming projectile");
         if (self.shieldDisabledTicks > 0) d.warn("Shield stunned for " + (self.shieldDisabledTicks / 20.0) + "s");
 
         d.intent.reason = d.headline();
         return d;
     }
+
+    /**
+     * Refreshes the automatic plan when it is due and returns the config the engine should use
+     * this tick. With Automatic Mode off, or AutoPlan unavailable, this is the saved config itself.
+     */
+    private PvpConfig sessionConfig(WorldSnapshot world) {
+        if (!config.auto.enabled) {
+            active = null;
+            plan = null;
+            return config;
+        }
+        if (plan == null || world.tickIndex - lastPlanTick >= Math.max(1, config.auto.rescanEveryTicks)) {
+            lastPlanTick = world.tickIndex;
+            plan = AutoPlan.build(world, config);
+            active = plan.applyTo(config);
+            if (plan.style() == AutoPlan.Style.UNARMED && !plan.warnings().isEmpty()) {
+                log.throttled("Auto: " + plan.describe());
+            }
+        }
+        return active != null ? active : config;
+    }
+
+    /** The current automatic plan, or null when Automatic Mode is off. */
+    public AutoPlan plan() { return plan; }
 
     public OpponentModel opponents() { return opponents; }
 

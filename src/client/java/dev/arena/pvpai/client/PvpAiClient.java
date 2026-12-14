@@ -53,6 +53,7 @@ public final class PvpAiClient implements ClientModInitializer {
     private final InputSequencer sequencer = new InputSequencer();
     private final ActionExecutor executor = new ActionExecutor();
     private final WorldObserver observer = new WorldObserver();
+    private final ActionVerifier verifier = new ActionVerifier();
     private final TickHistory history = new TickHistory(1200);
 
     private AiEngine engine;
@@ -193,6 +194,10 @@ public final class PvpAiClient implements ClientModInitializer {
             return;
         }
         lastWorld = world;
+        String verifyMsg = verifier.check(world, engine == null ? null : engine.plan());
+        if (verifyMsg != null) {
+            activity.warn("Action check: " + verifyMsg);
+        }
         stats.ticks++;
         float dmgTaken = Math.max(0, healthAtLastTick - world.self.health);
         stats.damageTaken += dmgTaken;
@@ -232,6 +237,7 @@ public final class PvpAiClient implements ClientModInitializer {
         }
         if (applied.intent().attack) CooldownTracker.onSwing(tick);
         executor.apply(applied.intent(), mc);
+        verifier.expect(applied.intent(), world);
 
         // ---- learning ------------------------------------------------------------------
         if (cfg.learning.recordDemonstrations && recorder.recording() && world.tickIndex % 2 == 0) {
@@ -533,6 +539,11 @@ public final class PvpAiClient implements ClientModInitializer {
     public SessionStats stats() { return stats; }
     public SafetyController safety() { return safety; }
     public AiEngine engine() { return engine; }
+
+    /** The current automatic plan, or null when Automatic Mode is off or the AI has not run. */
+    public dev.arena.pvpai.ai.AutoPlan autoPlan() {
+        return engine == null ? null : engine.plan();
+    }
     public TickHistory history() { return history; }
     public WorldSnapshot lastWorld() { return lastWorld; }
     public Decision lastDecision() { return lastDecision; }

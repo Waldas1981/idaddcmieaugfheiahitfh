@@ -1,6 +1,7 @@
 package dev.arena.pvpai.dev;
 
 import dev.arena.pvpai.ai.AiEngine;
+import dev.arena.pvpai.ai.AutoPlan;
 import dev.arena.pvpai.ai.Decision;
 import dev.arena.pvpai.ai.Goal;
 import dev.arena.pvpai.ai.InputSequencer;
@@ -11,6 +12,7 @@ import dev.arena.pvpai.config.Json;
 import dev.arena.pvpai.config.KitRegistry;
 import dev.arena.pvpai.config.PvpConfig;
 import dev.arena.pvpai.core.EntityState;
+import dev.arena.pvpai.core.InventorySnapshot;
 import dev.arena.pvpai.math.AngleMath;
 import dev.arena.pvpai.math.Vec3;
 import dev.arena.pvpai.learning.DemonstrationRecorder;
@@ -67,6 +69,7 @@ public final class SelfTest {
         emergencyStopScenario();
         fullFight();
         duelBenchmark();
+        automaticMode();
 
         System.out.println();
         System.out.printf("Result: %d passed, %d failed%n", passed, failed);
@@ -554,6 +557,114 @@ public final class SelfTest {
      * compose - that the same engine that writes intentions also lands hits, takes hits, cycles
      * goals and gives up ground when it is losing - not to predict a real duel.
      */
+
+    // ------------------------------------------------------------------ automatic mode
+
+    private static InventorySnapshot invOf(String... ids) {
+        List<InventorySnapshot.Slot> slots = new ArrayList<>();
+        for (int i = 0; i < ids.length; i++) {
+            String id = ids[i];
+            String shortName = id.substring(id.indexOf(':') + 1);
+            boolean sword = shortName.endsWith("_sword");
+            boolean axe = shortName.endsWith("_axe");
+            boolean block = shortName.contains("cobble") || shortName.contains("planks")
+                    || shortName.contains("obsidian") || shortName.contains("dirt");
+            boolean heal = shortName.contains("potion") || shortName.contains("golden_apple");
+            slots.add(new InventorySnapshot.Slot(i, id, 1, 100, 100,
+                    sword || axe || shortName.equals("bow") || shortName.equals("crossbow"),
+                    block, heal, heal, shortName.equals("arrow"), shortName.equals("shield"), false));
+        }
+        return new InventorySnapshot(slots, 0, "");
+    }
+
+    private static WorldSnapshot worldWith(InventorySnapshot inv) {
+        WorldSnapshot w = new WorldSnapshot();
+        w.inWorld = true;
+        w.inventory = inv;
+        w.self.health = 20f;
+        return w;
+    }
+
+    private static void automaticMode() {
+        PvpConfig cfg = defaults();
+
+        // Sword + shield + gapple + blocks: melee style, all behaviours available.
+        WorldSnapshot swordWorld = worldWith(invOf("minecraft:diamond_sword", "minecraft:shield",
+                "minecraft:golden_apple", "minecraft:cobblestone"));
+        AutoPlan swordPlan = AutoPlan.build(swordWorld, cfg);
+        check("auto: sword inventory detected as melee", swordPlan.style() == AutoPlan.Style.MELEE);
+        check("auto: shield behaviour enabled with a shield", swordPlan.hasShield());
+        check("auto: healing behaviour enabled with a gapple", swordPlan.hasHealing());
+        check("auto: block placement enabled with cobblestone", swordPlan.hasBlocks());
+        check("auto: behaviours list is populated", !swordPlan.behaviours().isEmpty());
+
+        // Bow + arrows: ranged available, no melee weapon.
+        WorldSnapshot bowWorld = worldWith(invOf("minecraft:bow", "minecraft:arrow", "minecraft:golden_apple"));
+        AutoPlan bowPlan = AutoPlan.build(bowWorld, cfg);
+        check("auto: bow with arrows detected as ranged", bowPlan.style() == AutoPlan.Style.RANGED);
+        check("auto: ranged enabled when bow and arrows present", bowPlan.hasRanged());
+
+        // Bow with no arrows: not ranged, and a warning instead of a fake behaviour.
+        WorldSnapshot noAmmo = worldWith(invOf("minecraft:bow"));
+        AutoPlan noAmmoPlan = AutoPlan.build(noAmmo, cfg);
+        check("auto: bow without arrows is not ranged", !noAmmoPlan.hasRanged());
+        check("auto: bow without arrows warns honestly",
+                noAmmoPlan.warnings().stream().anyMatch(w -> w.toLowerCase().contains("arrow")));
+
+        // Empty inventory: unarmed, cannot fight, and says so.
+        AutoPlan emptyPlan = AutoPlan.build(worldWith(invOf()), cfg);
+        check("auto: empty inventory is unarmed", emptyPlan.style() == AutoPlan.Style.UNARMED);
+        check("auto: empty inventory cannot fight", !emptyPlan.canFight());
+        check("auto: empty inventory warns", !emptyPlan.warnings().isEmpty());
+
+        // Applying the plan must never mutate the user's saved config.
+        PvpConfig saved = defaults();
+        saved.combat.attackReach = 2.75;
+        String before = Json.write(saved);
+        swordPlan.applyTo(saved);
+        check("auto: saved config untouched by applyTo", Json.write(saved).equals(before));
+
+        // The session copy reflects the plan: no blade -> melee still allowed but ranged disabled.
+        PvpConfig session = noAmmoPlan.applyTo(saved);
+        check("auto: session copy disables ranged without ammo", !session.combat.rangedEnabled);
+        check("auto: session copy keeps saved attack reach", Math.abs(session.combat.attackReach - 2.75) < 1e-9);
+        check("auto: session copy has no shared list reference",
+                session.combat.weaponPriority != saved.combat.weaponPriority);
+
+        // Engine integration: the plan is rebuilt through the engine and its style shows up.
+        PvpConfig engineCfg = defaults();
+        engineCfg.auto.enabled = true;
+        AiEngine engine = new AiEngine(engineCfg, new ActivityLog(50), 7L);
+        engine.tick(swordWorld);
+        check("auto: engine exposes a plan when auto is on", engine.plan() != null);
+        check("auto: engine plan is melee for the sword snapshot",
+                engine.plan() != null && engine.plan().style() == AutoPlan.Style.MELEE);
+
+        // With auto off the engine leaves the saved config alone and exposes no plan.
+        PvpConfig manual = defaults();
+        manual.auto.enabled = false;
+        AiEngine manualEngine = new AiEngine(manual, new ActivityLog(50), 7L);
+        manualEngine.tick(swordWorld);
+        check("auto: engine exposes no plan when auto is off", manualEngine.plan() == null);
+
+        // Kit detection: a sword+shield inventory should land on a sword kit, a bow on a bow kit.
+        PvpConfig kitCfg = defaults();
+        kitCfg.auto.detectKit = true;
+        PvpConfig swordSession = swordPlan.applyTo(kitCfg);
+        check("auto: sword+shield kit detected", swordSession.kit.active.contains("sword"));
+        PvpConfig bowSession = bowPlan.applyTo(kitCfg);
+        check("auto: bow kit detected from bow+arrows", bowSession.kit.active.contains("bow"));
+
+        // A repeated failure parks the behaviour instead of looping forever.
+        AutoPlan failPlan = AutoPlan.build(swordWorld, cfg);
+        boolean first = failPlan.noteFailure("place", 2);
+        boolean second = failPlan.noteFailure("place", 2);
+        check("auto: one failure does not park the action", !first);
+        check("auto: repeated failure parks the action", second);
+        check("auto: parked action reports parked", failPlan.isParked("place", cfg));
+        check("auto: an unfailed action is not parked", !failPlan.isParked("heal", cfg));
+    }
+
     private static void fullFight() {
         PvpConfig cfg = defaults();
         FakeWorld w = new FakeWorld();

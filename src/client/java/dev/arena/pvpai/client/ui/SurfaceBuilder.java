@@ -168,6 +168,16 @@ public final class SurfaceBuilder {
         y += h + gap;
 
         out.add(button(left, y, w, h, "Close", b -> screen.closeScreen()));
+        y += h + gap;
+
+        // Automatic Mode: the default. One Start press and the AI decides which behaviours it can
+        // use from the inventory, adapting while the fight goes on. This button flips the saved
+        // preference; the per-session choices stay separate (see AutoPlan) and never overwrite it.
+        out.add(button(left, y, w, h, "Auto mode: " + (cfg.auto.enabled ? "ON" : "OFF"), b -> {
+            cfg.auto.enabled = !cfg.auto.enabled;
+            ConfigManager.save();
+            screen.rebuildNow();
+        }));
         y += h + gap + 8;
 
         // The rest of the panel: live state, in a scrolling-free fixed block.
@@ -232,6 +242,8 @@ public final class SurfaceBuilder {
 
         switch (screen.settingsTab()) {
             case 0 -> {
+                out.add(toggle(layout, "Automatic mode", 18, () -> cfg.auto.enabled,
+                        v -> cfg.auto.enabled = v));
                 out.add(stepper(layout, "Reaction delay", 18, 0, 400, 10, () -> cfg.general.reactionDelayMs, " ms",
                         v -> cfg.general.reactionDelayMs = (int) v));
                 out.add(stepper(layout, "Prediction horizon", 18, 0, 15, 1, () -> cfg.general.predictionHorizonTicks,
