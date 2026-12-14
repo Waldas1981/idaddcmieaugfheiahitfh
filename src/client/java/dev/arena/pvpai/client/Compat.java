@@ -354,7 +354,13 @@ public final class Compat {
      */
     public static boolean isChunkLoaded(Level level, BlockPos pos) {
         if (level == null) return false;
-        // Direct shapes first: Level.isLoaded(BlockPos) / hasChunkAt(BlockPos) / hasChunk(int,int).
+        // Verified against the real 26.3 class (CI, tools/ci/verify-chunk-guard.sh):
+        //   net.minecraft.client.multiplayer.ClientLevel has `public boolean hasChunk(int, int)`.
+        // A direct call, not reflection, so a rename fails the build instead of silently degrading.
+        if (level instanceof net.minecraft.client.multiplayer.ClientLevel cl) {
+            return cl.hasChunk(pos.getX() >> 4, pos.getZ() >> 4);
+        }
+        // Fall back for any other Level implementation.
         Object direct = invokeFor(level, new String[]{"isLoaded", "hasChunkAt", "isChunkLoaded"},
                 new Class<?>[]{BlockPos.class});
         if (direct instanceof Boolean b) return b;

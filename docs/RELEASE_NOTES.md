@@ -1,9 +1,9 @@
-# Arena PvP AI 0.5.1
+# Arena PvP AI 0.5.2
 
 A client-side PvP assistant for **Minecraft 26.3** (Fabric). Download the jar below and drop it in
 `.minecraft/mods`.
 
-- **File:** `pvpai-0.5.1.jar`
+- **File:** `pvpai-0.5.2.jar`
 - **SHA-256:** printed by the build for each artefact; the release asset is the verified one
 - **Build:** commit `c81835e` lineage, by GitHub Actions against real Minecraft 26.3 + Fabric API
 
@@ -125,9 +125,9 @@ Fixes:
 A regression test drives the path finder across a world edge with unloaded chunks and asserts both
 that no node inside the unloaded area is ever used and that the search finishes in milliseconds.
 
-The real 26.3 method names for the loaded-chunk check are printed by CI
-(`tools/ci/verify-chunk-guard.sh`); the guard tries the known shapes and falls back to the previous
-behaviour if none match.
+The loaded-chunk check now uses the real 26.3 API: `ClientLevel.hasChunk(int, int)` (confirmed by
+CI's javap dump in `tools/ci/verify-chunk-guard.sh`). It is a direct call, not reflection, so a
+rename fails the build rather than degrading silently. 0.5.2 is 0.5.1 with that direct call wired.
 
 ## Requirements
 
