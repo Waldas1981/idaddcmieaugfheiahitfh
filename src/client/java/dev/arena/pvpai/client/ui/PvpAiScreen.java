@@ -11,6 +11,7 @@ import dev.arena.pvpai.core.WorldSnapshot;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 
 import java.util.List;
@@ -64,6 +65,21 @@ public final class PvpAiScreen extends Screen {
      */
     @Override
     protected void init() {
+        rebuildWidgets();
+    }
+
+    /**
+     * Vanilla's resize / re-layout hook. {@code Screen.init(int,int)} calls {@code init()} the
+     * first time and {@code repositionElements()} on every later call (verified in bytecode), so
+     * the rebuild has to live in both - otherwise the first click after the panel opens would
+     * rebuild nothing and the controls would freeze in their opening state.
+     */
+    @Override
+    protected void repositionElements() {
+        rebuildWidgets();
+    }
+
+    private void rebuildWidgets() {
         clearWidgets();
         PvpConfig cfg = ConfigManager.get();
         controls = settings
@@ -88,8 +104,13 @@ public final class PvpAiScreen extends Screen {
      * That is a resize bug waiting to happen, so every rebuild takes the same path vanilla does.
      */
     void rebuildNow() {
-        init(width, height);
+        // Deferred, never immediate. A button's onPress runs inside vanilla's own mouseClicked
+        // loop over children(); calling clearWidgets() there would mutate that list mid-iteration.
+        // The flag is honoured at the start of the next render, before super draws the children.
+        pendingRebuild = true;
     }
+
+    private boolean pendingRebuild;
 
     void showSettings() {
         settings = true;
@@ -110,8 +131,41 @@ public final class PvpAiScreen extends Screen {
         ScreenRegistry.close();
     }
 
+    /**
+     * The screen is closed by Escape, the Close button, or leaving the world.
+     *
+     * <p>Note {@code removed()} is not the same as {@code onClose()}: the former runs for every
+     * route out, including a resize, which is exactly the signal the registry needs.
+     */
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        // Vanilla handles Escape (which calls onClose -> removed) and lets the menu key close the
+        // panel too. Returning true stops the key reaching anything underneath.
+        if (dev.arena.pvpai.client.KeyBinds.openMenu != null
+                && dev.arena.pvpai.client.KeyBinds.openMenu.matches(event)) {
+            closeScreen();
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+
+    /**
+     * Vanilla calls this when the screen is really gone: Escape, the Close button, or leaving the
+     * world. Without it, ScreenRegistry kept believing the panel was still open after Escape and
+     * the menu key became a no-op for the rest of the session.
+     */
+    @Override
+    public void removed() {
+        super.removed();
+        ScreenRegistry.onPanelRemoved(this);
+    }
+
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        if (pendingRebuild) {
+            pendingRebuild = false;
+            rebuildWidgets();
+        }
         if (!renderedLogged) {
             renderedLogged = true;
             PvpAiClient.loggerInfo("panel rendering at " + g.guiWidth() + "x" + g.guiHeight());
@@ -141,7 +195,10 @@ public final class PvpAiScreen extends Screen {
 
         PvpAiClient ai = PvpAiClient.get();
         int x = 16 + 120 + 16;
-        int y = 40;
+        // The action buttons occupy x=152..height 40+6*24. The status block used to start at y=40 in
+        // that same column, so the buttons drew on top of it and the readout looked missing. It now
+        // starts below the last button and uses the full remaining width.
+        int y = 40 + 6 * 24 + 8;
         int row = 24;
 
         if (ai == null) {

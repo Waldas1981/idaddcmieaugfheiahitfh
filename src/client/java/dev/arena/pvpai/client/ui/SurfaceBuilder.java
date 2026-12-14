@@ -78,17 +78,17 @@ public final class SurfaceBuilder {
      * button cannot lie about the state the AI is actually using.
      */
     private static Button toggle(Layout layout, String name, int h, BooleanSupplier get, Consumer<Boolean> set) {
-        String[] current = { name + ": " + (get.getAsBoolean() ? "ON" : "OFF") };
-        Button[] self = new Button[1];
-        self[0] = button(layout.columnX(), layout.cursorY, layout.columnWidth, h,
-                current[0], b -> {
+        Button b = button(layout.columnX(), layout.cursorY, layout.columnWidth, h,
+                name + ": " + (get.getAsBoolean() ? "ON" : "OFF"), x -> {
+                    // Read the real current value, not a captured one: flipping a captured boolean
+                    // meant the second click toggled back from a stale state.
                     boolean next = !get.getAsBoolean();
                     set.accept(next);
                     ConfigManager.save();
-                    b.setMessage(Component.literal(name + ": " + (next ? "ON" : "OFF")));
+                    x.setMessage(Component.literal(name + ": " + (next ? "ON" : "OFF")));
                 });
         layout.next(h + 2);
-        return self[0];
+        return b;
     }
 
     /**
@@ -96,19 +96,22 @@ public final class SurfaceBuilder {
      * value immediately, so the number on screen is always the number in the config.
      */
     private static Button stepper(Layout layout, String name, int h, double min, double max, double step,
-                                  double get, String suffix, java.util.function.DoubleConsumer set) {
-        String shown = format(get, step, suffix);
-        Button[] self = new Button[1];
-        self[0] = button(layout.columnX(), layout.cursorY, layout.columnWidth, h, name + ": " + shown,
-                b -> {
-                    double next = get + step;
+                                  java.util.function.DoubleSupplier get, String suffix,
+                                  java.util.function.DoubleConsumer set) {
+        String shown = format(get.getAsDouble(), step, suffix);
+        Button b = button(layout.columnX(), layout.cursorY, layout.columnWidth, h, name + ": " + shown,
+                x -> {
+                    // getAsDouble(), not a snapshot taken at build time. The snapshot is what made
+                    // "sliders" click once and then stop moving: every click recomputed from the
+                    // same frozen value and wrote the same number back.
+                    double next = get.getAsDouble() + step;
                     if (next > max + 1e-9) next = min;
                     set.accept(next);
                     ConfigManager.save();
-                    b.setMessage(Component.literal(name + ": " + format(next, step, suffix)));
+                    x.setMessage(Component.literal(name + ": " + format(next, step, suffix)));
                 });
         layout.next(h + 2);
-        return self[0];
+        return b;
     }
 
     private static String format(double v, double step, String suffix) {
@@ -205,11 +208,18 @@ public final class SurfaceBuilder {
         int left = 16;
         int top = 40;
         int tabW = 96;
-        int tabH = 18;
+
+        // The tab strip has to end above the Back / Save & close row, which sits at
+        // screen.height - 30. A fixed 20px step put the tenth tab underneath those buttons, so the
+        // bottom tabs could not be clicked and the row below looked like it did nothing. The step
+        // is now derived from the space actually available.
+        int backY = Math.max(top + 40, screen.height - 30);
+        int tabStep = Math.max(12, Math.min(20, (backY - top - 6) / PvpAiScreen.SETTING_TABS.length));
+        int tabH = tabStep - 2;
 
         for (int i = 0; i < PvpAiScreen.SETTING_TABS.length; i++) {
             final int index = i;
-            Button b = button(left, top + i * (tabH + 2), tabW, tabH,
+            Button b = button(left, top + i * tabStep, tabW, tabH,
                     PvpAiScreen.SETTING_TABS[i], x -> screen.selectSettingsTab(index));
             b.active = index != screen.settingsTab();
             out.add(b);
@@ -222,9 +232,9 @@ public final class SurfaceBuilder {
 
         switch (screen.settingsTab()) {
             case 0 -> {
-                out.add(stepper(layout, "Reaction delay", 18, 0, 400, 10, cfg.general.reactionDelayMs, " ms",
+                out.add(stepper(layout, "Reaction delay", 18, 0, 400, 10, () -> cfg.general.reactionDelayMs, " ms",
                         v -> cfg.general.reactionDelayMs = (int) v));
-                out.add(stepper(layout, "Prediction horizon", 18, 0, 15, 1, cfg.general.predictionHorizonTicks,
+                out.add(stepper(layout, "Prediction horizon", 18, 0, 15, 1, () -> cfg.general.predictionHorizonTicks,
                         " ticks", v -> cfg.general.predictionHorizonTicks = (int) v));
                 out.add(toggle(layout, "Master switch", 18, () -> cfg.general.masterEnabled,
                         v -> cfg.general.masterEnabled = v));
@@ -232,13 +242,13 @@ public final class SurfaceBuilder {
                         v -> cfg.general.showHud = v));
             }
             case 1 -> {
-                out.add(stepper(layout, "Aggression", 18, 0, 1, 0.05, cfg.combat.aggression, "",
+                out.add(stepper(layout, "Aggression", 18, 0, 1, 0.05, () -> cfg.combat.aggression, "",
                         v -> cfg.combat.aggression = v));
-                out.add(stepper(layout, "Risk tolerance", 18, 0, 1, 0.05, cfg.combat.riskTolerance, "",
+                out.add(stepper(layout, "Risk tolerance", 18, 0, 1, 0.05, () -> cfg.combat.riskTolerance, "",
                         v -> cfg.combat.riskTolerance = v));
-                out.add(stepper(layout, "Retreat below", 18, 2, 20, 1, cfg.combat.retreatHealth, " hp",
+                out.add(stepper(layout, "Retreat below", 18, 2, 20, 1, () -> cfg.combat.retreatHealth, " hp",
                         v -> cfg.combat.retreatHealth = v));
-                out.add(stepper(layout, "Attack reach", 18, 2, 3.2, 0.05, cfg.combat.attackReach, " blocks",
+                out.add(stepper(layout, "Attack reach", 18, 2, 3.2, 0.05, () -> cfg.combat.attackReach, " blocks",
                         v -> cfg.combat.attackReach = v));
                 out.add(toggle(layout, "Critical hits", 18, () -> cfg.combat.criticalHits,
                         v -> cfg.combat.criticalHits = v));
@@ -248,7 +258,7 @@ public final class SurfaceBuilder {
                         v -> cfg.combat.shieldUse = v));
             }
             case 2 -> {
-                out.add(stepper(layout, "Strafe switch", 18, 4, 60, 1, cfg.movement.strafeSwitchTicks, " ticks",
+                out.add(stepper(layout, "Strafe switch", 18, 4, 60, 1, () -> cfg.movement.strafeSwitchTicks, " ticks",
                         v -> cfg.movement.strafeSwitchTicks = (int) v));
                 out.add(toggle(layout, "Sprint", 18, () -> cfg.movement.sprint, v -> cfg.movement.sprint = v));
                 out.add(toggle(layout, "Strafe", 18, () -> cfg.movement.strafing, v -> cfg.movement.strafing = v));
@@ -258,7 +268,7 @@ public final class SurfaceBuilder {
                         v -> cfg.movement.avoidHazards = v));
             }
             case 3 -> {
-                out.add(stepper(layout, "Block budget", 18, 0, 128, 1, cfg.placement.blockBudget, " blocks",
+                out.add(stepper(layout, "Block budget", 18, 0, 128, 1, () -> cfg.placement.blockBudget, " blocks",
                         v -> cfg.placement.blockBudget = (int) v));
                 out.add(toggle(layout, "Allow blocks", 18, () -> cfg.placement.allowBlocks,
                         v -> cfg.placement.allowBlocks = v));
@@ -268,9 +278,9 @@ public final class SurfaceBuilder {
                         v -> cfg.placement.allowWater = v));
             }
             case 4 -> {
-                out.add(stepper(layout, "Heal at", 18, 2, 20, 1, cfg.healing.healAtHealth, " hp",
+                out.add(stepper(layout, "Heal at", 18, 2, 20, 1, () -> cfg.healing.healAtHealth, " hp",
                         v -> cfg.healing.healAtHealth = v));
-                out.add(stepper(layout, "Emergency heal", 18, 1, 12, 1, cfg.healing.emergencyHealth, " hp",
+                out.add(stepper(layout, "Emergency heal", 18, 1, 12, 1, () -> cfg.healing.emergencyHealth, " hp",
                         v -> cfg.healing.emergencyHealth = v));
                 out.add(toggle(layout, "Automatic healing", 18, () -> cfg.healing.enabled,
                         v -> cfg.healing.enabled = v));
@@ -280,13 +290,15 @@ public final class SurfaceBuilder {
             case 5 -> {
                 out.add(toggle(layout, "Loot ground items", 18, () -> cfg.looting.enabled,
                         v -> cfg.looting.enabled = v));
-                out.add(stepper(layout, "Pickup radius", 18, 1, 12, 0.5, cfg.looting.maxPickupDistance, " blocks",
+                out.add(stepper(layout, "Pickup radius", 18, 1, 12, 0.5, () -> cfg.looting.maxPickupDistance, " blocks",
                         v -> cfg.looting.maxPickupDistance = v));
                 out.add(toggle(layout, "Allow item drops", 18, () -> cfg.inventory.allowDrops,
                         v -> cfg.inventory.allowDrops = v));
             }
             case 6 -> {
+                boolean anyKit = false;
                 for (PvpConfig.KitProfile profile : KitRegistry.all()) {
+                    anyKit = true;
                     String label = (cfg.kit.active.equals(profile.id) ? "* " : "") + profile.name;
                     Button b = button(layout.columnX(), layout.cursorY, layout.columnWidth, 18, label, x2 -> {
                         cfg.kit.active = profile.id;
@@ -297,9 +309,12 @@ public final class SurfaceBuilder {
                     out.add(b);
                     layout.next(20);
                 }
-                if (out.isEmpty()) {
-                    out.add(button(layout.columnX(), layout.cursorY, layout.columnWidth, 18,
-                            "No kits available", x2 -> { }));
+                if (!anyKit) {
+                    // Disabled and labelled: a button that does nothing is a lie about the panel.
+                    Button none = button(layout.columnX(), layout.cursorY, layout.columnWidth, 18,
+                            "No kits defined - add one to config/pvpai.json", x2 -> { });
+                    none.active = false;
+                    out.add(none);
                 }
             }
             case 7 -> {
@@ -330,8 +345,7 @@ public final class SurfaceBuilder {
             }
         }
 
-        // Always reachable, on every tab.
-        int backY = Math.max(layout.bottom + 6, screen.height - 30);
+        // Always reachable, on every tab, in the same row the tab strip was sized to clear.
         out.add(button(left, backY, tabW, 20, "Back", b -> screen.showDashboard()));
         out.add(button(left + tabW + 8, backY, tabW, 20, "Save & close",
                 b -> { ConfigManager.save(); screen.closeScreen(); }));

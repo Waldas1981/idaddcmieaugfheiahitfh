@@ -15,6 +15,8 @@ public class KeyMapping {
     public String saveString() { return ""; }
     public boolean isDown() { return false; }
     public boolean consumeClick() { return false; }
+    /** Real 26.3 member: compares against a KeyEvent, honouring rebinding. */
+    public boolean matches(net.minecraft.client.input.KeyEvent event) { return false; }
     public static final class Category {
         public static Category register(net.minecraft.resources.Identifier id) { return new Category(); }
     }

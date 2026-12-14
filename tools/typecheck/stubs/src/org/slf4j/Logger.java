@@ -7,4 +7,5 @@ public interface Logger {
     void error(String msg);
     void error(String format, Object... args);
     void debug(String msg);
+    void debug(String msg, Throwable t);
 }

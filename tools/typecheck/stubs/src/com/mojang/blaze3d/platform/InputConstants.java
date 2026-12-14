@@ -13,6 +13,9 @@ public final class InputConstants {
     public static final int KEY_F9 = 298;
     public static final int KEY_SPACE = 32;
     public static final int KEY_ESCAPE = 256;
+    public static final int KEY_T = 84;
+    public static final int KEY_SLASH = 47;
+    public static final int KEY_RETURN = 257;
     public static final int MOUSE_BUTTON_LEFT = 0;
     public static final int MOUSE_BUTTON_RIGHT = 1;
     public static final Key UNKNOWN = new Key();

@@ -20,6 +20,8 @@ public abstract class Screen {
     /** 26.3: sets width/height, then calls init() the first time and repositionElements() after. */
     public final void init(int width, int height) { this.width = width; this.height = height; init(); }
     protected void clearWidgets() {}
+    /** Re-layout hook called by init(int,int) once the screen is already initialised. */
+    protected void repositionElements() {}
     protected <T extends net.minecraft.client.gui.components.Renderable> T addRenderableWidget(T widget) { return widget; }
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {}
     public void tick() {}

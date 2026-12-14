@@ -35,7 +35,10 @@ public final class HudOverlay {
         if (ai == null || !ai.isRunning()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || Compat.hudHidden(mc)) return;
-        if (!ConfigManager.get().general.showHud && !ConfigManager.get().safety.visibleIndicator) return;
+        // Honour the setting the user actually controls. The old condition required BOTH switches
+        // to be off before hiding, so unticking "Show HUD overlay" still showed it.
+        if (!ConfigManager.get().general.showHud) return;
+        if (ScreenRegistry.isOpen()) return;
 
         WorldSnapshot world = ai.lastWorld();
         Decision d = ai.lastDecision();

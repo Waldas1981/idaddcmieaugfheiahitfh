@@ -20,6 +20,7 @@ import dev.arena.pvpai.safety.SafetyController;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import dev.arena.pvpai.client.ui.PvpAiScreen;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
@@ -61,7 +62,6 @@ public final class PvpAiClient implements ClientModInitializer {
     private long tick;
     private WorldSnapshot lastWorld;
     private Decision lastDecision;
-    private boolean showOverlay = true;
     private float healthAtLastTick = 20f;
     private int screenOpenTicks;
 
@@ -88,8 +88,27 @@ public final class PvpAiClient implements ClientModInitializer {
         // If the client closes the panel by any route other than this mod's close button (Escape
         // handled by vanilla, a resize, leaving the world), the registry must stop believing its
         // screen is still open or the next open would be a no-op.
+        // Every screen the client shows, vanilla ones included, is tracked here through the real
+        // Fabric screen lifecycle: AFTER_INIT tells us what is up, and per-screen remove() tells us
+        // when it is gone. That is how "open screen" is known exactly instead of guessed from the
+        // mouse-grab heuristic, and how chat can be distinguished from the world.
         ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
-            if (!(screen instanceof PvpAiScreen)) ScreenRegistry.forget();
+            Compat.trackScreen(screen);
+            ScreenEvents.remove(screen).register(Compat::untrackScreen);
+
+            // Emergency stop and the menu key must keep working while chat is open, and a key
+            // mapping's consumeClick() does NOT fire while any screen is up. Intercept those two
+            // keys before the chat screen filters them, so typing is otherwise untouched.
+            ScreenKeyboardEvents.beforeKeyPress(screen).register((s, event) -> {
+                // Only the emergency stop is taken over while another screen is up. The menu key
+                // (`[`) is a normal character in chat and must stay typeable there; when the
+                // panel itself is open it handles `[` in its own keyPressed.
+                if (screen instanceof net.minecraft.client.gui.screens.ChatScreen) {
+                    if (KeyBinds.emergencyStop != null && KeyBinds.emergencyStop.matches(event)) {
+                        emergencyStop("Emergency stop key pressed (chat was open)");
+                    }
+                }
+            });
         });
         ScreenRegistry.register();
         activity.info("PvP AI ready. Press " + Compat.keyName(KeyBinds.openMenu) + " to open the menu.");
@@ -131,6 +150,24 @@ public final class PvpAiClient implements ClientModInitializer {
             return;
         }
 
+        // --- manual dashboard actions ---------------------------------------------------
+        // These are the dashboard's Travel / Heal / Place buttons. They MUST run before the
+        // "is the AI running?" gate above: that gate returns early when the AI is idle, so
+        // putting this after it made every action button a no-op unless Start had been pressed -
+        // "clicked, nothing happened" exactly.
+        tickOneShot(mc);
+
+        // While the AI is not acting, still refresh the snapshot a few times a second so the
+        // dashboard shows the player's real health, target and inventory instead of nothing at all
+        // before Start has been pressed.
+        if (!isRunning() && tick % 5 == 0) {
+            try {
+                lastWorld = observer.read();
+            } catch (Throwable t) {
+                LOGGER.debug("Idle snapshot refresh failed", t);
+            }
+        }
+
         // Paused is armed-but-idle: no observation, no decision, and crucially no input.
         if (safety.isPaused()) {
             executor.releaseAll(mc);
@@ -142,10 +179,6 @@ public final class PvpAiClient implements ClientModInitializer {
             if (lastWorld != null) lastWorld.tickIndex++;
             return;
         }
-
-        // ---- manual actions ------------------------------------------------------------
-        // These run whether or not the AI is armed, because they are the buttons' own actions.
-        tickOneShot(mc);
 
         // ---- observe -------------------------------------------------------------------
         CooldownTracker.tick((int) (tick % Integer.MAX_VALUE),
@@ -232,7 +265,7 @@ public final class PvpAiClient implements ClientModInitializer {
             if (isRunning()) stop("Stopped by the toggle key"); else start();
         }
         if (KeyBinds.showOverlay != null && KeyBinds.showOverlay.consumeClick()) {
-            showOverlay = !showOverlay;
+            toggleOverlay();
         }
     }
 
@@ -508,8 +541,15 @@ public final class PvpAiClient implements ClientModInitializer {
     public ImitationModel model() { return model; }
     public PlacementController placement() { return engine == null ? null : engine.placement(); }
     public long ticks() { return tick; }
-    public boolean overlayVisible() { return showOverlay; }
-    public void toggleOverlay() { showOverlay = !showOverlay; }
+    /** The HUD overlay's visibility is the config setting itself, so the key, the button and the
+     *  Settings page can never disagree about it. */
+    public boolean overlayVisible() { return ConfigManager.get().general.showHud; }
+
+    public void toggleOverlay() {
+        PvpConfig cfg = ConfigManager.get();
+        cfg.general.showHud = !cfg.general.showHud;
+        ConfigManager.save();
+    }
 
     public void reloadConfig() {
         ConfigManager.load();

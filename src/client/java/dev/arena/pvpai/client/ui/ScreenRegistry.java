@@ -6,18 +6,21 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 
 /**
- * Owns the mod's UI.
+ * Owns the mod's panel and knows, exactly, whether it is on screen.
  *
- * <p>Because a 26.3 mod cannot find the screen the client is showing ({@code Minecraft} has no
- * accessor for it), this class tracks the screen it opened itself. That is all the state it needs:
- * the panel is always either the screen we last showed, or gone.
+ * <p>Earlier versions tracked the open panel by remembering what they had opened, and nothing
+ * ever told them when the player pressed Escape. The consequence was concrete: after closing the
+ * panel once, the menu key saw "already open" and did nothing forever - the panel could be opened
+ * exactly one time per game session.
+ *
+ * <p>Now the panel's own lifecycle reports back. The screen is remembered when it is opened, and
+ * forgotten when its {@code removed()} runs (Escape, the Close button, a resize rebuild, leaving
+ * the world). That is the same hook vanilla uses to know a screen has closed, so the state cannot
+ * drift from reality.
  */
 public final class ScreenRegistry {
 
-    private static Screen current;
-    private static PvpAiScreen surface;
-
-    /** True when the mod asked the client to close its own screen, so a stop is not blamed on it. */
+    private static PvpAiScreen panel;
     private static boolean closing;
 
     private ScreenRegistry() {}
@@ -33,53 +36,51 @@ public final class ScreenRegistry {
         open(true);
     }
 
-    /**
-     * Opens the panel, or switches an already-open panel between dashboard and settings.
-     *
-     * <p>Switching uses {@link #rebuild()} rather than showing a new screen, so the panel never
-     * flickers through "no screen" and the world does not re-apply its input state twice.
-     */
     private static void open(boolean settings) {
-        if (surface != null && surface.isSettings() != settings) {
-            if (settings) surface.showSettings(); else surface.showDashboard();
+        // If a panel is up, switch its page in place rather than replacing the screen: no flicker
+        // through "no screen", and the AI does not see the world's input state re-applied.
+        if (panel != null) {
+            if (panel.isSettings() != settings) {
+                if (settings) panel.showSettings(); else panel.showDashboard();
+            }
             return;
         }
-        if (surface != null) return;
-        Screen screen = settings ? PvpAiScreen.settings() : PvpAiScreen.dashboard();
-        current = screen;
-        surface = (PvpAiScreen) screen;
-        Compat.showScreen(Minecraft.getInstance(), screen);
+        panel = settings ? PvpAiScreen.settings() : PvpAiScreen.dashboard();
+        Compat.showScreen(Minecraft.getInstance(), panel);
     }
 
-    /** Re-lays-out the open panel in place, used when a tab changes. */
+    /** Called by the panel itself when its {@code removed()} runs. */
+    public static void onPanelRemoved(PvpAiScreen screen) {
+        if (panel == screen) panel = null;
+    }
+
+    /** True when the panel is open; the terminal's current layout depends on this. */
+    public static boolean isOpen() {
+        return panel != null;
+    }
+
+    /** True when the panel is open and sitting on its Settings page. */
+    public static boolean settingsOpen() {
+        return panel != null && panel.isSettings();
+    }
+
     public static void refresh() {
-        if (surface != null) surface.rebuildNow();
+        if (panel != null) panel.rebuildNow();
     }
 
     public static void close() {
         if (closing) return;
         closing = true;
         try {
+            // The panel sets closingScreen when it closes itself, so the running-AI check does not
+            // mistake "player closed the settings page" for "player opened a foreign screen".
             Minecraft mc = Minecraft.getInstance();
-            // Unconditional: the panel is the screen this mod opened, so closing it needs no
-            // "is it still there?" check - and the only such check available always says no.
             if (!Compat.dismissScreen(mc)) {
-                // If the setter could not be reached, the screen must be dropped anyway or the
-                // mod would believe a panel is open that the player closed.
                 PvpAiClient.loggerWarn("Could not close the panel; the screen setter was not found");
             }
         } finally {
-            current = null;
-            surface = null;
+            panel = null;
             closing = false;
         }
     }
-
-    /** Called by the client when its own screen closes for any reason (Escape, world unload). */
-    public static void forget() {
-        current = null;
-        surface = null;
-    }
-
-    public static boolean isOpen() { return surface != null; }
 }

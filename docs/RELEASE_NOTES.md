@@ -1,11 +1,11 @@
-# Arena PvP AI 0.4.0
+# Arena PvP AI 0.4.1
 
 A client-side PvP assistant for **Minecraft 26.3** (Fabric). Download the jar below and drop it in
 `.minecraft/mods`.
 
-- **File:** `pvpai-0.4.0.jar`
+- **File:** `pvpai-0.4.1.jar`
 - **SHA-256:** printed by the build for each artefact; the release asset is the verified one
-- **Build:** commit `c5729b4` lineage, by GitHub Actions against real Minecraft 26.3 + Fabric API
+- **Build:** commit `c81835e` lineage, by GitHub Actions against real Minecraft 26.3 + Fabric API
 
 ## What changed in 0.4.0 - the panel was blank
 
@@ -28,6 +28,40 @@ get "tidied away" again. Two related things were fixed while I was in there:
 The build now also disassembles the **published jar** and asserts that `PvpAiScreen` really does
 invoke `Screen.extractRenderState`, so this class of bug is checked against the artefact you
 download rather than against my memory of the API.
+
+## What changed in 0.4.1 - controls that do what they say
+
+0.4.0 fixed the blank panel. This release fixes the reasons individual controls misbehaved once
+they were visible. Each of these was found by tracing the click handler to its effect, not guessed:
+
+- **The panel could only be opened once per session.** Nothing told `ScreenRegistry` that the panel
+  had closed, so after Escape the menu key saw "already open" and did nothing. The panel now reports
+  its own `removed()`, which covers Escape, the Close button and leaving the world.
+- **Every dashboard action button did nothing unless the AI was already running.** `tickOneShot`
+  sat below the `if (!isRunning()) return;` gate. Travel / Scan / Heal / Place now run while idle.
+- **Stepper "sliders" moved once and then stuck.** They captured the value at build time, so the
+  second click recomputed from the same number. They read the live value now.
+- **Toggles could flip from a stale value** for the same reason; fixed the same way.
+- **Rebuilding the widget list inside a click** mutated vanilla's child list mid-iteration;
+  rebuilds are now deferred to the next render frame.
+- **Tab strip overlapped Back / Save & close** on a 240px-tall GUI, hiding the bottom tabs and the
+  row below them. The strip is sized to clear the button row.
+- **Status readout was drawn under the action buttons** and therefore looked missing; it now sits
+  below them.
+- **The HUD toggle disagreed with the Settings page** (a transient flag vs the real config). The
+  overlay visibility is the config setting itself; the overlay also hides while the panel is open
+  so it does not draw through the backdrop.
+- **`[` / `]` / emergency stop did nothing while any screen was open**, because a key mapping's
+  `consumeClick()` does not fire with a screen up. Emergency stop is now taken over in chat (so it
+  works there) while normal typing is untouched; the panel handles `[` itself.
+- **The dashboard showed no live state until Start was pressed.** The world snapshot is now
+  refreshed a few times a second while idle, so health / target / inventory are real from the start.
+- **`repositionElements()` was empty** — `Screen.init(int,int)` only calls `init()` once, so the
+  first deferred rebuild would have frozen the controls in their opening state. Both hooks rebuild.
+
+Still not run inside Minecraft by the author: this is verified by compilation against the real 26.3
+API, by the published-jar bytecode check, and by tracing every control's path. The click-through
+itself is the step that needs you.
 
 ## Requirements
 

@@ -4,7 +4,9 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import dev.arena.pvpai.client.ui.ScreenRegistry;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -79,6 +81,50 @@ public final class Compat {
         return v instanceof Screen screen ? screen : null;
     }
 
+    // ------------------------------------------------------- screens, chat and key events
+
+    /**
+     * The screen the client is currently showing, or null for the world.
+     *
+     * <p>26.3's {@code Minecraft} does not expose a public accessor for its open screen (confirmed
+     * against the class: no {@code screen}/{@code currentScreen}/getScreen member exists). The one
+     * reliable, mod-facing way to know which screen is up is the Fabric screen API: remember the
+     * screen from {@code AFTER_INIT} and clear it when that screen's {@code remove} event fires.
+     * That is exact for every screen, vanilla included, rather than a guess about mouse-grab state.
+     */
+    private static Screen activeScreen;
+
+    /** Records the screen that just initialised (called from the AFTER_INIT listener). */
+    public static void trackScreen(Screen screen) {
+        activeScreen = screen;
+    }
+
+    /** Clears the tracked screen when it closes (called from the per-screen remove listener). */
+    public static void untrackScreen(Screen screen) {
+        if (activeScreen == screen) activeScreen = null;
+    }
+
+    /** The screen currently on top, or null in the world. Best-effort; null never crashes a caller. */
+    public static Screen openScreen() {
+        return activeScreen;
+    }
+
+    /** True while the chat / command line is open, where typing must not be hijacked. */
+    public static boolean chatOpen() {
+        return activeScreen instanceof ChatScreen;
+    }
+
+    /**
+     * True when a key event begins a chat message or command ({@code T} or {@code /}).
+     *
+     * <p>Emergency stop must stay reachable even from chat, but ordinary text entry must not be
+     * eaten. So the one key we take over while a chat-style screen is open is Enter on a message
+     * that is a stop command; everything else is left to the chat screen.
+     */
+    public static boolean startsChat(KeyEvent event) {
+        return event != null && (event.key() == InputConstants.KEY_T || event.key() == InputConstants.KEY_SLASH);
+    }
+
     /**
      * True when a screen the mod did not open is on top of the game.
      *
@@ -92,6 +138,11 @@ public final class Compat {
     public static boolean foreignScreenOpen(Minecraft mc) {
         if (mc == null || mc.player == null) return false;
         if (ScreenRegistry.isOpen()) return false;
+        // Exact answer now that we track screens through the Fabric screen API: any visible screen
+        // that is not one of ours is foreign. Fall back to the mouse-grab heuristic only if the
+        // trackers never fired (so a quiet "unknown" still errs toward stopping the AI).
+        Screen up = activeScreen;
+        if (up != null) return true;
         Object grabbed = invokeFor(mc.mouseHandler, new String[]{"isMouseGrabbed"}, new Class<?>[0]);
         return grabbed instanceof Boolean b && !b;
     }
