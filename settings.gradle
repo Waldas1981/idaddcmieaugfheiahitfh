@@ -11,6 +11,18 @@ pluginManagement {
 			name = 'MavenCentralMirror'
 			url = 'https://maven-central.storage-download.googleapis.com/maven2/'
 		}
+		// Extra Central mirrors. The Google mirror above does not carry org.jetbrains:annotations,
+		// and Central itself rate-limits this CI egress with HTTP 429 for minutes at a time (it
+		// failed a build that had no code error in it). JetBrains publishes its own annotations
+		// artefact; Aliyun's public mirror mirrors Central. Both are tried before Central.
+		maven {
+			name = 'JetBrainsReleases'
+			url = 'https://repository.jetbrains.com/releases'
+		}
+		maven {
+			name = 'AliyunPublic'
+			url = 'https://maven.aliyun.com/repository/public'
+		}
 		mavenCentral()
 		gradlePluginPortal()
 	}
@@ -31,6 +43,18 @@ dependencyResolutionManagement {
 		maven {
 			name = 'MavenCentralMirror'
 			url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+		}
+		// Extra Central mirrors. The Google mirror above does not carry org.jetbrains:annotations,
+		// and Central itself rate-limits this CI egress with HTTP 429 for minutes at a time (it
+		// failed a build that had no code error in it). JetBrains publishes its own annotations
+		// artefact; Aliyun's public mirror mirrors Central. Both are tried before Central.
+		maven {
+			name = 'JetBrainsReleases'
+			url = 'https://repository.jetbrains.com/releases'
+		}
+		maven {
+			name = 'AliyunPublic'
+			url = 'https://maven.aliyun.com/repository/public'
 		}
 		// Then Central itself. Required, not optional: the mirror does not carry every artefact
 		// (org.jetbrains:annotations is missing from it), so removing this made the build fail with

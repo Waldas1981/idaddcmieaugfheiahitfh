@@ -120,7 +120,7 @@ jobs:
             if ./gradlew build --stacktrace --no-daemon 2>&1 | tee "$RUNNER_TEMP/build.log"; then
               exit 0
             fi
-            if grep -qE 'status code 429|Too Many Requests|Could not GET|Connection reset' "$RUNNER_TEMP/build.log"; then
+            if grep -qE 'status code 429|Too Many Requests|Could not GET|Connection reset|Could not find org\.jetbrains' "$RUNNER_TEMP/build.log"; then
               echo "::warning::dependency resolution was rate-limited (attempt $attempt); retrying"
               sleep $((attempt * 60))
               continue
