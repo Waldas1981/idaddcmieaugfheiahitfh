@@ -31,6 +31,11 @@ public final class WorldObserver {
     private final InventoryScanner inventory = new InventoryScanner();
     private static final int ENTITY_RADIUS = 24;
 
+    /** Clears the per-tick terrain cache. */
+    public void invalidateTerrain() {
+        terrain.invalidate();
+    }
+
     public WorldSnapshot read() {
         WorldSnapshot w = new WorldSnapshot();
         Minecraft mc = Compat.mc();
@@ -103,7 +108,10 @@ public final class WorldObserver {
     private List<EntityState> readEntities(LocalPlayer p, WorldSnapshot w) {
         List<EntityState> out = new ArrayList<>();
         AABB area = Compat.boxAround(w.self.pos, ENTITY_RADIUS);
+        // getEntities only walks already-loaded chunks near the player, and the area is a 24-block
+        // box, so this is bounded. No chunk is ever loaded as a side effect.
         List<Entity> entities = p.level().getEntities(p, area);
+        if (entities.size() > 256) entities = entities.subList(0, 256);
         for (Entity e : entities) {
             if (e == p) continue;
             EntityState st = describe(e, w);

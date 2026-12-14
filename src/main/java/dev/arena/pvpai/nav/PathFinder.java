@@ -31,6 +31,13 @@ public final class PathFinder {
         public double dropPenalty = 1.2;
         public double climbPenalty = 1.6;
         public boolean requireSupport = true;
+        /**
+         * Hard wall-clock ceiling for one search. The node cap alone was not enough: probing a
+         * block is cheap in a test but can be a chunk lookup in the game, so 900 nodes could take
+         * long enough to stutter or freeze a frame. A search that runs out of time returns the best
+         * partial path, exactly as it does when it runs out of nodes.
+         */
+        public long timeBudgetNanos = 10_000_000L; // 10 ms
     }
 
     public record Path(List<Vec3> points, boolean complete, int nodesExplored) {
@@ -58,8 +65,13 @@ public final class PathFinder {
         open.add(startNode);
         known.put(s, startNode);
         int explored = 0;
+        long deadline = System.nanoTime() + Math.max(2_000_000L, opts.timeBudgetNanos);
+        int sinceTimeCheck = 0;
 
         while (!open.isEmpty() && explored < opts.maxNodes) {
+            // Checking the clock every 16 nodes keeps the overhead negligible while still stopping
+            // within a fraction of a millisecond of the budget.
+            if ((++sinceTimeCheck & 15) == 0 && System.nanoTime() > deadline) break;
             Node cur = open.poll();
             if (closed.contains(cur.pos)) continue;
             closed.add(cur.pos);
@@ -119,6 +131,9 @@ public final class PathFinder {
 
     private boolean walkable(Vec3 node, Vec3 from, Options o) {
         if (Math.abs(node.y() - from.y()) > o.verticalRadius) return false;
+        // An unloaded chunk is not walkable terrain: treat it as a wall rather than stalling the
+        // client thread trying to load it.
+        if (!probe.loaded(node)) return false;
         BlockProbe.BlockInfo feet = probe.at(node);
         BlockProbe.BlockInfo head = probe.at(node.add(0, 1, 0));
         if (feet.blocksMovement() || head.blocksMovement()) return false;

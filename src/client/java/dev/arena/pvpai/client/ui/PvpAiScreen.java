@@ -116,6 +116,7 @@ public final class PvpAiScreen extends Screen {
     }
 
     private boolean pendingRebuild;
+    private long renderedFrames;
 
     void showSettings() {
         settings = true;
@@ -165,12 +166,20 @@ public final class PvpAiScreen extends Screen {
         ScreenRegistry.onPanelRemoved(this);
     }
 
+    private long lastRebuildFrame = -1;
+
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        // One rebuild per frame at most. A handler that kept requesting rebuilds (or a rebuild that
+        // itself requested one) would otherwise rebuild on every call and could spin.
         if (pendingRebuild) {
             pendingRebuild = false;
-            buildControls();
+            if (lastRebuildFrame != renderedFrames) {
+                lastRebuildFrame = renderedFrames;
+                buildControls();
+            }
         }
+        renderedFrames++;
         if (!renderedLogged) {
             renderedLogged = true;
             PvpAiClient.loggerInfo("panel rendering at " + g.guiWidth() + "x" + g.guiHeight());

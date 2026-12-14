@@ -1,9 +1,9 @@
-# Arena PvP AI 0.5.0
+# Arena PvP AI 0.5.1
 
 A client-side PvP assistant for **Minecraft 26.3** (Fabric). Download the jar below and drop it in
 `.minecraft/mods`.
 
-- **File:** `pvpai-0.5.0.jar`
+- **File:** `pvpai-0.5.1.jar`
 - **SHA-256:** printed by the build for each artefact; the release asset is the verified one
 - **Build:** commit `c81835e` lineage, by GitHub Actions against real Minecraft 26.3 + Fabric API
 
@@ -99,6 +99,35 @@ Also new: `PvpConfig.deepCopy()` (explicit, not a JSON round trip, which silentl
 
 Not verified in-game: the plan selection is covered by 25 new self-tests (118 total passing), but
 the Start-to-fight behaviour has not been observed in a live client by the author.
+
+## What changed in 0.5.1 - the freeze fix
+
+The game froze because the path finder read blocks from **unloaded chunks**. On the client,
+`level.getBlockState()` on an unloaded chunk *blocks the render thread* while the chunk is fetched,
+and the path finder probes up to 900 nodes per search, each probing several blocks - and it was
+re-run on every tick when a wall was ahead. One search near the edge of render distance could stall
+the whole client.
+
+Fixes:
+
+- **Never touch unloaded chunks.** `BlockProbe` now has `loaded(pos)` and the client's terrain probe
+  checks it before reading any block. `Compat.blockAt` and `Compat.hasLineOfSight` (which called
+  `level.clip()` through the same chunks) refuse unloaded positions instead of stalling.
+- **Path node cap is no longer the only limit.** `PathFinder` also has a wall-clock budget (10 ms per
+  search); a search that runs out returns its best partial route, exactly as when it hits the node
+  cap.
+- **Per-tick re-routing is throttled** to once per `pathRefreshTicks` instead of every tick.
+- **Block lookups are cached per tick** (cleared each client tick, hard-capped at 4096 entries).
+- **Entity scan capped** at 256 per snapshot.
+- **JSON config parser depth-capped** at 64 - a corrupted config can no longer recurse arbitrarily.
+- **Panel rebuild guarded** to at most once per frame.
+
+A regression test drives the path finder across a world edge with unloaded chunks and asserts both
+that no node inside the unloaded area is ever used and that the search finishes in milliseconds.
+
+The real 26.3 method names for the loaded-chunk check are printed by CI
+(`tools/ci/verify-chunk-guard.sh`); the guard tries the known shapes and falls back to the previous
+behaviour if none match.
 
 ## Requirements
 

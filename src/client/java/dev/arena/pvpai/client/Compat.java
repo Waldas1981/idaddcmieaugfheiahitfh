@@ -275,6 +275,20 @@ public final class Compat {
         }
     }
 
+    private static Object invokeMethod(Object target, String[] names, Class<?>[] types) {
+        return invokeFor(target, names, types);
+    }
+
+    private static Object invokeTyped(Object target, String name, Class<?>[] types, Object[] args) {
+        if (target == null) return null;
+        try {
+            var m = target.getClass().getMethod(name, types);
+            return m.invoke(target, args);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return null;
+        }
+    }
+
     private static Object invokeFor(Object target, String[] names, Class<?>[] types) {
         if (target == null) return null;
         for (String name : names) {
@@ -324,7 +338,49 @@ public final class Compat {
     public static BlockState blockAt(BlockPos pos) {
         LocalPlayer p = mc().player;
         if (p == null || p.level() == null) return null;
+        // NEVER read a block from an unloaded chunk on the client: getBlockState() blocks the
+        // render/tick thread while the chunk is fetched. That is what made the game freeze while
+        // the path finder probed hundreds of nodes per search.
+        if (!isChunkLoaded(p.level(), pos)) return null;
         return p.level().getBlockState(pos);
+    }
+
+    /**
+     * True when the client has the chunk containing {@code pos} loaded.
+     *
+     * <p>The exact member name has moved between Minecraft drops, so this asks the level for any
+     * of the known shapes and only falls back to "assume loaded" if none exist (which is the old
+     * behaviour, not a new risk). Checked against the real class by tools/ci/verify-chunk-guard.sh.
+     */
+    public static boolean isChunkLoaded(Level level, BlockPos pos) {
+        if (level == null) return false;
+        // Direct shapes first: Level.isLoaded(BlockPos) / hasChunkAt(BlockPos) / hasChunk(int,int).
+        Object direct = invokeFor(level, new String[]{"isLoaded", "hasChunkAt", "isChunkLoaded"},
+                new Class<?>[]{BlockPos.class});
+        if (direct instanceof Boolean b) return b;
+        // Chunky shape: level.getChunkSource().hasChunk(cx, cz) or .isChunkLoaded(cx, cz).
+        Object source = invokeMethod(level, new String[]{"getChunkSource"}, new Class<?>[0]);
+        if (source != null) {
+            int cx = pos.getX() >> 4;
+            int cz = pos.getZ() >> 4;
+            for (String name : new String[]{"hasChunk", "isChunkLoaded", "hasChunkAt"}) {
+                for (Class<?>[] sig : new Class<?>[][]{
+                        {int.class, int.class},
+                        {BlockPos.class},
+                        {long.class}}) {
+                    Object r = invokeTyped(source, name, sig,
+                            sig.length == 2 ? new Object[]{cx, cz}
+                                    : sig[0] == BlockPos.class ? new Object[]{pos}
+                                    : new Object[]{packChunkPos(cx, cz)});
+                    if (r instanceof Boolean b) return b;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static long packChunkPos(int x, int z) {
+        return ((long) x & 0xFFFFFFFFL) | (((long) z & 0xFFFFFFFFL) << 32);
     }
 
     /**
@@ -334,6 +390,21 @@ public final class Compat {
     public static boolean hasLineOfSight(Vec3 from, Vec3 to) {
         LocalPlayer p = mc().player;
         if (p == null || p.level() == null) return false;
+        // level.clip() ray-marches every block on the line, including through unloaded chunks, which
+        // blocks the client thread. Refuse the query instead of stalling: "not visible" is the
+        // safe answer (the AI does not attack what it cannot see).
+        BlockPos a = BlockPos.containing(from.x, from.y, from.z);
+        BlockPos b = BlockPos.containing(to.x, to.y, to.z);
+        int steps = (int) Math.ceil(from.distanceTo(to) / 8.0);
+        for (int i = 0; i <= steps; i++) {
+            double t = steps == 0 ? 0 : (double) i / steps;
+            BlockPos mid = new BlockPos(
+                    (int) Math.floor(from.x + (to.x - from.x) * t),
+                    (int) Math.floor(from.y + (to.y - from.y) * t),
+                    (int) Math.floor(from.z + (to.z - from.z) * t));
+            if (!isChunkLoaded(p.level(), mid)) return false;
+        }
+        if (!isChunkLoaded(p.level(), a) || !isChunkLoaded(p.level(), b)) return false;
         BlockHitResult hit = p.level().clip(new ClipContext(from, to,
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, p));
         if (hit.getType() == HitResult.Type.MISS) return true;

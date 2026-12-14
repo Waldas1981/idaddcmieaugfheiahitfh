@@ -48,7 +48,10 @@ classes=(
   net.minecraft.client.KeyMapping
   net.minecraft.network.chat.Component
   com.mojang.blaze3d.platform.Window
-)
+  net.minecraft.client.multiplayer.ClientLevel
+  net.minecraft.client.multiplayer.ClientChunkCache
+  net.minecraft.world.level.Level
+
 
 # Minecraft and Screen are printed in full, private members included: whether a private `screen`
 # field still exists decides how the mod tracks an open menu, and filtering it out is what hid that

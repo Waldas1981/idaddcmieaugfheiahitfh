@@ -122,6 +122,9 @@ public final class PvpAiClient implements ClientModInitializer {
     private void onTick(Minecraft mc) {
         tick++;
         activity.setTick(tick);
+        // Drop the block cache once per tick. Bounded and fresh: a stale block from last tick is
+        // fine for a decision, a map that grows without limit is not.
+        observer.invalidateTerrain();
         PvpConfig cfg = ConfigManager.get();
 
         // ---- keybinds are polled whether or not the AI runs ----------------------------

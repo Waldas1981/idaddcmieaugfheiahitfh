@@ -23,6 +23,8 @@ public final class FakeWorld {
     private final Set<Vec3> lava = new HashSet<>();
     private final Set<Vec3> webs = new HashSet<>();
     private final Set<Vec3> holes = new HashSet<>();
+    /** Chunks the fake world reports as unloaded; -1 means "everything loaded". */
+    private int unloadedFromChunkX = Integer.MIN_VALUE;
     public final WorldSnapshot snapshot = new WorldSnapshot();
     private long tick;
 
@@ -152,6 +154,12 @@ public final class FakeWorld {
         bot.targetingPlayer = true;
     }
 
+    /** Marks every chunk at or beyond this chunk-x as unloaded, to model walking to a world edge. */
+    public FakeWorld unloadedFromChunkX(int chunkX) {
+        this.unloadedFromChunkX = chunkX;
+        return this;
+    }
+
     private BlockProbe probe() {
         return new BlockProbe() {
             @Override public BlockInfo at(Vec3 pos) {
@@ -162,6 +170,11 @@ public final class FakeWorld {
                 if (holes.contains(k)) return new BlockInfo(false, false, true, 0f, false);
                 if (pos.y() < 4) return new BlockInfo(true, false, false, 2f, false);
                 return new BlockInfo(false, false, true, 0f, false);
+            }
+
+            @Override public boolean loaded(Vec3 pos) {
+                if (unloadedFromChunkX == Integer.MIN_VALUE) return true;
+                return (int) Math.floor(pos.x()) >> 4 < unloadedFromChunkX;
             }
 
             @Override public boolean clearLine(Vec3 from, Vec3 to) {

@@ -331,6 +331,20 @@ public final class SelfTest {
         // The wall spans z = -3..3 at x = 3, so any legal route must leave the wall's z band.
         boolean aroundWall = path.points().stream().anyMatch(p -> p.z() >= 3.5 || p.z() <= -3.5);
         check("path finder routes around a wall", aroundWall);
+
+        // Freeze regression: an unloaded chunk must never be walked into (on the client that read
+        // BLOCKS the render thread). The probe reports unloaded from chunk x=1 onward, so a path
+        // may not contain a single node inside it, and the search must still terminate promptly.
+        FakeWorld edge = new FakeWorld().unloadedFromChunkX(1);
+        PathFinder edgeFinder = new PathFinder(edge.snapshot.terrain);
+        long t0 = System.nanoTime();
+        PathFinder.Path edgePath = edgeFinder.find(new Vec3(2.5, 4, 2.5), new Vec3(30.5, 4, 2.5),
+                new PathFinder.Options());
+        long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
+        boolean pathStaysLoaded = edgePath.points().stream()
+                .allMatch(p -> (int) Math.floor(p.x()) >> 4 < 1);
+        check("unloaded chunks are never used as path nodes", pathStaysLoaded);
+        check("a search at the world edge terminates quickly (" + elapsedMs + " ms)", elapsedMs < 500);
         check("path ends where it was asked to", !path.points().isEmpty()
                 && path.points().get(path.points().size() - 1).horizontalDistance(new Vec3(6.5, 4, 0.5)) < 1.6);
         check("path finder reports node budget", path.nodesExplored() > 0);

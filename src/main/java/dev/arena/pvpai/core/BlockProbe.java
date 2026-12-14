@@ -14,6 +14,19 @@ public interface BlockProbe {
     BlockInfo at(Vec3 pos);
 
     /**
+     * True when the client has this chunk loaded.
+     *
+     * <p>Critical on the client: {@code level.getBlockState()} on an unloaded chunk BLOCKS the
+     * client thread while it asks the server / disk for it. Calling it in a per-tick loop over
+     * hundreds of A* nodes is what froze the game. Probes that cannot answer cheaply return false
+     * and callers treat the block as unknown.
+     */
+    default boolean loaded(Vec3 pos) { return true; }
+
+    /** Drops any per-tick cache; called once per client tick. No-op for stateless probes. */
+    default void invalidate() { }
+
+    /**
      * True when the straight line between two points is not obstructed by a solid,
      * full-cube block. Small non-solid decorations must not count as cover.
      */

@@ -122,6 +122,8 @@ public final class Json {
     private static final class Parser {
         private final String src;
         private int pos;
+        private int depth;
+        private static final int MAX_DEPTH = 64;
 
         Parser(String src) { this.src = src; }
 
@@ -163,6 +165,7 @@ public final class Json {
 
         java.util.Map<String, Object> readObject() {
             expect('{');
+            if (++depth > MAX_DEPTH) throw new JsonException("JSON nested too deeply");
             java.util.LinkedHashMap<String, Object> map = new java.util.LinkedHashMap<>();
             skipWhitespace();
             if (peek() == '}') { pos++; return map; }
@@ -175,13 +178,14 @@ public final class Json {
                 skipWhitespace();
                 char c = peek();
                 pos++;
-                if (c == '}') return map;
+                if (c == '}') { depth--; return map; }
                 if (c != ',') throw new JsonException("Expected ',' or '}' at " + (pos - 1));
             }
         }
 
         List<Object> readArray() {
             expect('[');
+            if (++depth > MAX_DEPTH) throw new JsonException("JSON nested too deeply");
             List<Object> list = new ArrayList<>();
             skipWhitespace();
             if (peek() == ']') { pos++; return list; }
@@ -190,7 +194,7 @@ public final class Json {
                 skipWhitespace();
                 char c = peek();
                 pos++;
-                if (c == ']') return list;
+                if (c == ']') { depth--; return list; }
                 if (c != ',') throw new JsonException("Expected ',' or ']' at " + (pos - 1));
             }
         }

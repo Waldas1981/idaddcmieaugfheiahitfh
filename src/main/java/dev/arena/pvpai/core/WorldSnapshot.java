@@ -15,6 +15,7 @@ public final class WorldSnapshot {
     public InventorySnapshot inventory = InventorySnapshot.EMPTY;
     public BlockProbe terrain = new BlockProbe() {
         @Override public BlockInfo at(Vec3 pos) { return BlockProbe.EMPTY; }
+        @Override public boolean loaded(Vec3 pos) { return false; }
         @Override public boolean clearLine(Vec3 from, Vec3 to) { return true; }
     };
 

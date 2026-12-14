@@ -246,13 +246,27 @@ public final class MovementPlanner {
         return next.sub(w.self.pos).horizontalNormalized();
     }
 
+    /** Ticks remaining before another A* reroute is allowed; stops per-tick pathfinding storms. */
+    private int aroundCooldown;
+
     private Vec3 pathAround(WorldSnapshot w, PvpConfig cfg, Vec3 from, Vec3 to) {
+        // Throttled: this runs inside the per-tick movement plan whenever an obstacle is ahead, and
+        // it used to start a fresh A* search every single tick. Reuse the last answer in between.
+        if (aroundCooldown > 0 && aroundDir != null) {
+            aroundCooldown--;
+            return aroundDir;
+        }
         PathFinder.Options opts = new PathFinder.Options();
         opts.maxNodes = Math.max(120, cfg.movement.pathMaxNodes / 3);
         PathFinder.Path p = paths(w).find(from, to, opts);
         Vec3 next = p.next();
-        return next == null ? Vec3.ZERO : next.sub(from).horizontalNormalized();
+        Vec3 result = next == null ? Vec3.ZERO : next.sub(from).horizontalNormalized();
+        aroundDir = result;
+        aroundCooldown = Math.max(2, cfg.movement.pathRefreshTicks);
+        return result;
     }
+
+    private Vec3 aroundDir;
 
     private void detectStuck(SelfState self, PvpConfig.Movement m) {
         double moved = self.pos.horizontalDistance(lastPos);
